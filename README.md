@@ -45,7 +45,7 @@ from qescov import nMatrixTT
 
 ntt = nMatrixTT(nlev_t=5., beam_fwhm=1., lmin_ivf=500, lmax_ivf=3500, lmax_qlm=7000)
 row = ntt.n_matrix_row(100)                 # n_{L, 100} for all 0 <= L <= lmax_qlm
-n1 = ntt.n1_bias([10, 100, 1000])           # N1 bias of the normalized QE at these L, one row each
+n1 = ntt.n1_bias(100)                       # N1 bias of the normalized QE at L = 100 (one row)
 ```
 
 `nMatrixTT` is a subclass of `mMatrixTT` (same arguments, filter, kernel and response). Since $n_{LL'}$ is symmetric,

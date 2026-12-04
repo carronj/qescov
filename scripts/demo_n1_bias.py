@@ -83,7 +83,7 @@ def main():
                     lmax_qlm=args.lmax_qlm)
     Ls = np.unique(np.int_(np.round(np.geomspace(args.Lmin, args.Lmax, args.nL))))
     start = time.time()
-    n1 = ntt.n1_bias(Ls, nthreads=args.nthreads)
+    n1 = np.array([ntt.n1_bias(L, nthreads=args.nthreads) for L in Ls])
     print('%d rows: %.1f s' % (Ls.size, time.time() - start))
     for L, bias in zip(Ls, n1):
         print('L = %4d: N1 / N0 = %+.4f, N1 / C^kk = %+.4f' % (L, bias * ntt.response()[L], bias / ntt.cl_kk[L]))
