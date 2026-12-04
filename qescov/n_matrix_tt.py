@@ -213,7 +213,8 @@ class nMatrixTT(mMatrixTT):
             row += (-1) ** (ti.sL % 2) * ti.c * tk.c * integral
         return row / 16.
 
-    def n1_bias(self, Ls: Union[Sequence[int], np.ndarray], normalized: bool = True, block_size: int = 128, nthreads: int = 0):
+    def n1_bias(self, Ls: Union[Sequence[int], np.ndarray], normalized: bool = True, block_size: int = 128,
+                nthreads: int = 0):
         """N1 bias of the lensing spectrum at the multipoles Ls, kappa units, shape (len(Ls),)
 
             n^(1)_L = sum_L' n_{LL'} C^kk_L' / (2L + 1),      N1_L = n^(1)_L / R_L^2 (normalized QE).
