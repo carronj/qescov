@@ -1,0 +1,211 @@
+"""n1 (alternating-ring) matrix n_{LL'} of the temperature (TT) lensing quadratic estimator on the full sky, one row
+(all L at fixed L') at a time, with Wigner transforms.
+
+What is computed
+----------------
+With the whitened kernel s_{l1 l2 L} = sqrt(F_l1 F_l2) f_{l1 l2 L} of qescov.m_matrix_tt (for optimal weights, the
+whitened QE weight and the whitened lensing response; gradient-lensed spectrum in f, lensed spectrum in the filter
+F_l = 1 / C^tot_l; kappa units), the n1 matrix is the alternating 4-ring summed over M and M'
+(QEfeynman_noClaude.tex, Eq. (n1_6j_nC)):
+
+    n_{LL'} = sum_{MM'} 1/2 Tr(g_L f_L' g_-L f_-L')
+            = 1/2 (-1)^(L + L') sum_{l1 l2 l3 l4} {l1 l2 L; l3 l4 L'} s_{l1 l2 L} s_{l2 l3 L'} s_{l3 l4 L} s_{l4 l1 L'}.
+
+It gives the n1 bias, n^(1)_L = sum_L' n_{LL'} C^kk_L' / (2L + 1) (unnormalized QE; divide by R_L^2 for the
+normalized one), and the n-like rings of the covariance of the lensing spectrum. n_{LL'} is nonzero up to
+L' = 2 lmax_ivf: for the bias, use lmax_qlm = 2 lmax_ivf (truncating at 2000 for lmax_ivf = 3500 misses 8 to 18% of
+the bias). Only the free index of a row needs it: the cost grows through the quadrature only.
+
+How it is computed (Appendix 'Numerical evaluation of the n1 matrix' of the note)
+-------------------------------------------------------------------------------
+Each kernel is a sum of four separable terms s_{l1 l2 L} = sum_i c^i_L a^i_l1 b^i_l2 (l1 l2 L; s1^i s2^i sL^i).
+Write the four kernels around the ring as s_{12L} (terms i), s_{23L'} (j), s_{34L} (k), s_{41L'} (l). The 3j of the
+term i and the 6j combine into a sum over M' of three 3j (DLMF 34.5.23), with s3' = M' + s2^i and s4' = M' - s1^i,
+each paired with the 3j of one of the other three kernels into an integral of three d-functions. Then
+
+    n_{LL'} = 1/16 sum_{ik} (-1)^(sL^i) c^i_L c^k_L int dmu d^L_{sL^i sL^k}(mu) sum_M' (-1)^M' xi^{ki}_M'(mu) xit^{ki}_M'(mu),
+
+    xi^{ki}_M'(mu)  = sum_l3 a^k_l3 U^i_M'(l3) d^l3_{M' + s2^i, s1^k}(mu),
+    U^i_M'(l3)      = sum_j c^j_L' b^j_l3 int dmu' eta_B^{ij}(mu') d^L'_{M', sL^j}(mu') d^l3_{-(M' + s2^i), s2^j}(mu'),
+    eta_B^{ij}(mu') = sum_l2 b^i_l2 a^j_l2 d^l2_{s2^i, s1^j}(mu'),
+
+    xit^{ki}_M'(mu) = sum_l4 b^k_l4 V^i_M'(l4) d^l4_{-(M' - s1^i), s2^k}(mu),
+    V^i_M'(l4)      = sum_l c^l_L' a^l_l4 int dmu' eta_A^{il}(mu') d^L'_{-M', sL^l}(mu') d^l4_{M' - s1^i, s1^l}(mu'),
+    eta_A^{il}(mu') = sum_l1 a^i_l1 b^l_l1 d^l1_{s1^i, s2^l}(mu').
+
+The prefactor 1/16 is 1/2 (definition of n) x (1/2)^3 (three integrals of three d-functions). The phase
+(-1)^(l1 + l2 + L) of the identity is dropped: it multiplies the full kernel s_{12L}, which vanishes for odd
+l1 + l2 + L. The eta are computed once. For each M', the U and V are adjoint transforms and the xi forward transforms;
+the sum over M' is done on the nodes, and a last adjoint transform per pair (i, k) gives the row for all L at once.
+
+All transforms of U, V, xi and xit have a first spin M' + (a constant) and a second spin in {0, +-1}: the M' play the
+role of the m of a spherical harmonic transform, and the transforms of a block of M' are one multi-threaded ducc0 call
+(qescov.batched_wigners).
+
+Assumptions: those of qescov.m_matrix_tt (optimal weights, full sky, isotropic filtering, temperature only, kappa
+units), and real reduced weights symmetric in l1 <-> l2.
+
+Cost: about 50 transforms per M', for (2L' + 1) values of M', divided by 4 with the symmetries of the TT kernel (option
+use_symmetries of n_matrix_row). With the default parameters, the row at L' = 2000 takes 11 s on an 18-core laptop with
+the default nthreads = 0 (all hardware threads), about 2 min on one thread.
+
+Example
+-------
+    from qescov.n_matrix_tt import nMatrixTT
+    ntt = nMatrixTT(nlev_t=5., beam_fwhm=1., lmin_ivf=500, lmax_ivf=3500, lmax_qlm=7000)
+    row = ntt.n_matrix_row(100)        # n_{L, 100} for 0 <= L <= lmax_qlm
+    n1_100 = row @ ntt.cl_kk / (201. * ntt.response()[100] ** 2)   # N1 bias of the normalized QE at L = 100
+"""
+import numpy as np
+from lenspyx.wigners import wignercoeff
+
+from qescov.m_matrix_tt import mMatrixTT, _correlation_function
+
+from qescov import batched_wigners
+
+
+class nMatrixTT(mMatrixTT):
+    """n1 matrix n_{LL'} of the full-sky TT lensing QE, one row at fixed L' at a time, from Wigner transforms.
+
+    A subclass of qescov.m_matrix_tt.mMatrixTT, with the same arguments, filter, whitened kernel terms, quadrature
+    nodes and response R_L (and its adjacent-ring methods). Everything is in convergence (kappa) units.
+
+    Args:
+        nlev_t: white noise level of the temperature map, in muK-arcmin
+        beam_fwhm: Gaussian beam full width at half maximum, in arcmin
+        lmin_ivf: smallest CMB multipole used in the QE
+        lmax_ivf: largest CMB multipole used in the QE
+        lmax_qlm: largest lensing multipole L (and L') of the matrix
+        cl_tt_kernel: CMB temperature spectrum in the QE weights and in the lensing responses
+                      (default: gradient-lensed FFP10 spectrum), in muK^2, starting at l = 0
+        cl_tt_filter: CMB temperature spectrum in the filter F_l = 1 / (C_l + N_l / b_l^2)
+                      (default: lensed FFP10 spectrum), in muK^2, starting at l = 0
+        cl_kk: lensing convergence spectrum C^kk_L, starting at L = 0 (default: FFP10)
+    """
+
+    def _setup_quadrature(self):
+        """The nodes and terms of mMatrixTT, and the correlation functions eta_B^{ij} and eta_A^{il} of the n1 ring"""
+        super()._setup_quadrature()
+        n_terms = len(self._terms)
+        self._eta_B = {}  # (i, j): sum_l2 b^i_l2 a^j_l2 d^l2_{s2^i, s1^j}
+        self._eta_A = {}  # (i, l): sum_l1 a^i_l1 b^l_l1 d^l1_{s1^i, s2^l}
+        for i in range(n_terms):
+            for j in range(n_terms):
+                ti, tj = self._terms[i], self._terms[j]
+                self._eta_B[(i, j)] = _correlation_function(ti.b * tj.a, self._theta, ti.s2, tj.s1)
+                self._eta_A[(i, j)] = _correlation_function(ti.a * tj.b, self._theta, ti.s1, tj.s2)
+
+    # --- One row ---
+
+    def _adjoint(self, integrand: np.ndarray, s1: int, s2: int, lmax: int):
+        """int dmu integrand(mu) d^l_{s1 s2}(mu) for 0 <= l <= lmax (Gauss-Legendre quadrature)"""
+        return wignercoeff(self._mu_weights * integrand, self._theta, s1, s2, lmax) / (2. * np.pi)
+
+    def _batched_adjoint(self, integrands: np.ndarray, first_spins: np.ndarray, s2: int, lmax: int, nthreads: int):
+        """int dmu integrands[n](mu) d^l_{first_spins[n], s2}(mu) for 0 <= l <= lmax, shape (n, lmax + 1)"""
+        return batched_wigners.adjoint(self._mu_weights * integrands, self._theta, first_spins, s2, lmax, nthreads)
+
+    def _d_Lp(self, Lp: int, first_spins: np.ndarray, s: int, nthreads: int):
+        """d^L'_{first_spins[n], s}(mu) on the nodes, shape (n, ntheta)"""
+        unit_Lp = np.zeros((first_spins.size, Lp + 1))
+        unit_Lp[:, Lp] = 1.
+        return batched_wigners.synthesis(unit_Lp, self._theta, first_spins, s, nthreads)
+
+    def _U(self, i: int, Lp: int, Mps: np.ndarray, d_Lp_plus: dict, nthreads: int):
+        """U^i_M'(l3) = sum_j c^j_L' b^j_l3 int dmu' eta_B^{ij} d^L'_{M', sL^j} d^l3_{-(M' + s2^i), s2^j}, for all M'
+        in Mps, shape (Mps.size, lmax_ivf + 1)
+
+        Terms j sharing b^j and s2^j are summed before the adjoint transform."""
+        ti = self._terms[i]
+        integrands, b_legs = {}, {}
+        for j, tj in enumerate(self._terms):
+            group = (tj.b_name, tj.s2)
+            integrand = tj.c[Lp] * self._eta_B[(i, j)][None, :] * d_Lp_plus[tj.sL]
+            integrands[group] = integrands.get(group, 0.) + integrand
+            b_legs[group] = tj.b
+        result = np.zeros((Mps.size, self.lmax_ivf + 1))
+        for (b_name, s2_j), integrand in integrands.items():
+            transform = self._batched_adjoint(integrand, -(Mps + ti.s2), s2_j, self.lmax_ivf, nthreads)
+            result += b_legs[(b_name, s2_j)][None, :] * transform
+        return result
+
+    def _V(self, i: int, Lp: int, Mps: np.ndarray, d_Lp_minus: dict, nthreads: int):
+        """V^i_M'(l4) = sum_l c^l_L' a^l_l4 int dmu' eta_A^{il} d^L'_{-M', sL^l} d^l4_{M' - s1^i, s1^l}, for all M'
+        in Mps, shape (Mps.size, lmax_ivf + 1)
+
+        Terms l sharing a^l and s1^l are summed before the adjoint transform."""
+        ti = self._terms[i]
+        integrands, a_legs = {}, {}
+        for l, tl in enumerate(self._terms):
+            group = (tl.a_name, tl.s1)
+            integrand = tl.c[Lp] * self._eta_A[(i, l)][None, :] * d_Lp_minus[tl.sL]
+            integrands[group] = integrands.get(group, 0.) + integrand
+            a_legs[group] = tl.a
+        result = np.zeros((Mps.size, self.lmax_ivf + 1))
+        for (a_name, s1_l), integrand in integrands.items():
+            transform = self._batched_adjoint(integrand, Mps - ti.s1, s1_l, self.lmax_ivf, nthreads)
+            result += a_legs[(a_name, s1_l)][None, :] * transform
+        return result
+
+    def _sum_plan(self, Lp: int, use_symmetries: bool):
+        """The terms i of the first kernel, the M' of the sum, and the weight of each M'
+
+        With use_symmetries, i runs over the two terms with sL^i = -1 only and M' over 0 <= M' <= L', with weight
+        2 x (1 at M' = 0, 2 above). This is exact for the TT kernel: the joint flip of all spins with M' -> -M' maps
+        the terms with sL^i = +1 onto those with sL^i = -1, and the sum over these (and over all k) is even in M'.
+        Both hold only for the group of terms with a common sL^i, not for one term or for a mixed half
+        (checked numerically). Without, i runs over all terms and M' over -L' <= M' <= L', with weight 1."""
+        if not use_symmetries:
+            Mps = np.arange(-Lp, Lp + 1)
+            return list(range(len(self._terms))), Mps, np.ones(Mps.size)
+        first_terms = [i for i, t in enumerate(self._terms) if t.sL == -1]
+        assert len(first_terms) == len(self._terms) // 2, 'the symmetries assume spin pairs with sL = +-1'
+        Mps = np.arange(0, Lp + 1)
+        return first_terms, Mps, np.where(Mps == 0, 2., 4.)
+
+    def _accumulate_block(self, Lp: int, Mps: np.ndarray, weights: np.ndarray, first_terms: list, accumulated: dict,
+                          nthreads: int):
+        """Adds sum_M' weight (-1)^M' xi^{ki}_M' xit^{ki}_M' over the M' of one block to accumulated[(i, k)]"""
+        spins_L = sorted({t.sL for t in self._terms})
+        d_Lp_plus = {s: self._d_Lp(Lp, Mps, s, nthreads) for s in spins_L}  # d^L'_{M', s}
+        d_Lp_minus = {s: self._d_Lp(Lp, -Mps, s, nthreads) for s in spins_L}  # d^L'_{-M', s}
+        signs = weights * np.where(Mps % 2 == 0, 1., -1.)
+        for i in first_terms:
+            ti = self._terms[i]
+            U = self._U(i, Lp, Mps, d_Lp_plus, nthreads)
+            V = self._V(i, Lp, Mps, d_Lp_minus, nthreads)
+            # xi^{ki} depends on k only through (a^k, s1^k), xit^{ki} through (b^k, s2^k)
+            xis, xits = {}, {}
+            for k, tk in enumerate(self._terms):
+                if (tk.a_name, tk.s1) not in xis:
+                    xis[(tk.a_name, tk.s1)] = batched_wigners.synthesis(
+                        tk.a[None, :] * U, self._theta, Mps + ti.s2, tk.s1, nthreads)
+                if (tk.b_name, tk.s2) not in xits:
+                    xits[(tk.b_name, tk.s2)] = batched_wigners.synthesis(
+                        tk.b[None, :] * V, self._theta, -(Mps - ti.s1), tk.s2, nthreads)
+                xi, xit = xis[(tk.a_name, tk.s1)], xits[(tk.b_name, tk.s2)]
+                accumulated[(i, k)] += np.einsum('n,nt,nt->t', signs, xi, xit)
+
+    def n_matrix_row(self, Lp: int, use_symmetries: bool = True, block_size: int = 128, nthreads: int = 0):
+        """n_{L L'} for all 0 <= L <= lmax_qlm at fixed L', shape (lmax_qlm + 1,); zero at L = 0
+
+        Args:
+            Lp: the fixed L'
+            use_symmetries: if True (default), uses the M' -> -M' and spin-flip symmetries of the TT kernel, 4 times
+                            faster; if False, the full sum over all terms and -L' <= M' <= L' (for checks).
+            block_size: number of M' done together in each ducc0 transform (memory grows with it)
+            nthreads: number of threads of the ducc0 transforms (0, the default: all hardware threads)"""
+        assert 1 <= Lp <= self.lmax_qlm, Lp
+        assert Lp + 1 <= self.lmax_ivf, 'the transforms assume L\' < lmax_ivf'
+        first_terms, Mps, weights = self._sum_plan(Lp, use_symmetries)
+        accumulated = {(i, k): np.zeros(self._theta.size) for i in first_terms for k in range(len(self._terms))}
+        for start in range(0, Mps.size, block_size):
+            block = slice(start, start + block_size)
+            self._accumulate_block(Lp, Mps[block], weights[block], first_terms, accumulated, nthreads)
+
+        row = np.zeros(self.lmax_qlm + 1)
+        for (i, k), product in accumulated.items():
+            ti, tk = self._terms[i], self._terms[k]
+            integral = self._adjoint(product, ti.sL, tk.sL, self.lmax_qlm)
+            row += (-1) ** (ti.sL % 2) * ti.c * tk.c * integral
+        return row / 16.

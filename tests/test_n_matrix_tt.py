@@ -1,0 +1,100 @@
+"""Tests of qescov.n_matrix_tt.nMatrixTT and qescov.batched_wigners, at small multipoles (a few seconds).
+
+    python -m pytest tests
+
+The reference for n_{LL'} is its trace definition, with explicit matrices over the CMB modes (l, m),
+    n_{LL'} = sum_{MM'} 1/2 Tr(g_L f_L' g_-L f_-L'),
+    (g_LM)_{(l1 m1),(l2 m2)} = (-1)^M 3j(l1 l2 L; m1 m2 -M) s_{l1 l2 L},   g_-L = (-1)^M g_{L,-M},
+with the whitened TT kernel s built from the Okamoto-Hu formula, not from its separable spin-1 form.
+"""
+import itertools
+
+import numpy as np
+import pytest
+from ducc0.misc import wigner3j_int
+from lenspyx.wigners import wignerpos, wignercoeff, get_thgwg
+
+from qescov import batched_wigners
+from qescov.n_matrix_tt import nMatrixTT
+
+LMIN_IVF, LMAX_IVF, LMAX_QLM = 2, 8, 6
+
+
+@pytest.fixture(scope='module')
+def ntt():
+    return nMatrixTT(lmin_ivf=LMIN_IVF, lmax_ivf=LMAX_IVF, lmax_qlm=LMAX_QLM)
+
+
+def whitened_kernel(ntt: nMatrixTT, l1: int, l2: int, L: int):
+    """s_{l1 l2 L} = sqrt(F_l1 F_l2) f_{l1 l2 L} from the Okamoto-Hu formula, kappa units"""
+    l3_min, three_j = wigner3j_int(l1, l2, 0, 0)
+    if not l3_min <= L < l3_min + three_j.size:
+        return 0.
+    cl, fal = ntt.cl_tt_kernel, ntt.filter
+    x1, x2, Lam = l1 * (l1 + 1.), l2 * (l2 + 1.), L * (L + 1.)
+    normalization = np.sqrt((2. * l1 + 1.) * (2. * l2 + 1.) * (2. * L + 1.) / (16. * np.pi))
+    bracket = cl[l1] * (Lam + x1 - x2) + cl[l2] * (Lam + x2 - x1)
+    return np.sqrt(fal[l1] * fal[l2]) * normalization * three_j[L - l3_min] * bracket * 2. / Lam
+
+
+def leg_matrix(ntt: nMatrixTT, modes: list, L: int, M: int):
+    """(g_LM)_{(l1 m1),(l2 m2)} = (-1)^M 3j(l1 l2 L; m1 m2 -M) s_{l1 l2 L}"""
+    matrix = np.zeros((len(modes), len(modes)))
+    for (i1, (l1, m1)), (i2, (l2, m2)) in itertools.product(enumerate(modes), enumerate(modes)):
+        if m1 + m2 != M:
+            continue
+        l3_min, three_j = wigner3j_int(l1, l2, m1, m2)  # (l1 l2 l3; m1 m2 -m1-m2) for all l3
+        if l3_min <= L < l3_min + three_j.size:
+            matrix[i1, i2] = (-1) ** (M % 2) * three_j[L - l3_min] * whitened_kernel(ntt, l1, l2, L)
+    return matrix
+
+
+def n_from_trace(ntt: nMatrixTT, L: int, Lp: int):
+    modes = [(l, m) for l in range(ntt.lmin_ivf, ntt.lmax_ivf + 1) for m in range(-l, l + 1)]
+    legs_L = {M: leg_matrix(ntt, modes, L, M) for M in range(-L, L + 1)}
+    legs_Lp = {Mp: leg_matrix(ntt, modes, Lp, Mp) for Mp in range(-Lp, Lp + 1)}
+    total = 0.
+    for M, Mp in itertools.product(range(-L, L + 1), range(-Lp, Lp + 1)):
+        g_minus_L = (-1) ** (M % 2) * legs_L[-M]
+        f_minus_Lp = (-1) ** (Mp % 2) * legs_Lp[-Mp]
+        total += 0.5 * np.trace(legs_L[M] @ legs_Lp[Mp] @ g_minus_L @ f_minus_Lp)
+    return total
+
+
+@pytest.mark.parametrize('s2', [-2, -1, 0, 1, 2])
+def test_batched_wigners_match_lenspyx(s2):
+    lmax = 40
+    theta, _ = get_thgwg(60)
+    ls = np.arange(lmax + 1)
+    first_spins = np.array([-7, -3, -2, -1, 0, 1, 2, 5, 9])
+    rng = np.random.default_rng(1)
+    coefficients = rng.standard_normal((first_spins.size, lmax + 1))
+    integrands = rng.standard_normal((first_spins.size, theta.size))
+    xis = batched_wigners.synthesis(coefficients, theta, first_spins, s2)
+    adjoints = batched_wigners.adjoint(integrands, theta, first_spins, s2, lmax)
+    for n, s1 in enumerate(first_spins):
+        used = np.where(ls >= max(abs(s1), abs(s2)), coefficients[n], 0.)
+        reference = wignerpos(used * 4. * np.pi / (2. * ls + 1.), theta, s1, s2)
+        assert np.max(np.abs(xis[n] - reference)) < 1e-12 * np.max(np.abs(reference))
+        reference = wignercoeff(integrands[n], theta, s1, s2, lmax) / (2. * np.pi)
+        assert np.max(np.abs(adjoints[n] - reference)) < 1e-12 * np.max(np.abs(reference))
+
+
+@pytest.mark.parametrize('Lp', [1, 3, LMAX_QLM])
+def test_row_matches_trace_definition(ntt, Lp):
+    row = ntt.n_matrix_row(Lp)
+    for L in (1, 2, 4, LMAX_QLM):
+        assert np.isclose(row[L], n_from_trace(ntt, L, Lp), rtol=1e-9, atol=0.)
+
+
+def test_symmetries_and_blocks_match_full_sum(ntt):
+    Lp = LMAX_QLM
+    full = ntt.n_matrix_row(Lp, use_symmetries=False)
+    assert np.allclose(ntt.n_matrix_row(Lp), full, rtol=1e-10, atol=0.)
+    assert np.allclose(ntt.n_matrix_row(Lp, block_size=2), full, rtol=1e-10, atol=0.)
+
+
+def test_n_matrix_is_symmetric(ntt):
+    rows = {Lp: ntt.n_matrix_row(Lp) for Lp in (1, 2, 5, LMAX_QLM)}
+    for Lp, Lq in itertools.combinations(rows, 2):
+        assert np.isclose(rows[Lp][Lq], rows[Lq][Lp], rtol=1e-9, atol=0.)

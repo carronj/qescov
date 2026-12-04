@@ -11,6 +11,7 @@ requires-python = ">=3.9"
 dependencies = [
     "numpy",
     "lenspyx",  # Wigner transforms (lenspyx.wigners), FFP10 spectra, QE response used in a check
+    "ducc0",    # Wigner transforms batched over the first spin (qescov.batched_wigners)
 ]
 
 [project.optional-dependencies]

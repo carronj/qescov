@@ -2,20 +2,25 @@
 
 Software on covariances of spectra of CMB lensing quadratic estimators (QEs).
 
-The first piece is the **adjacent-ring matrix** $m_{LL'}$ of the full-sky temperature (TT) lensing QE, and the
-covariance of the lensing spectrum it gives at zeroth, first and second order in the lensing. It is computed with
-Wigner transforms rather than sums of 3j symbols: about a minute for all $L, L' \le 3500$, a few seconds for binned
-spectra.
+For the full-sky temperature (TT) lensing QE, computed with Wigner transforms rather than sums of 3j symbols:
+
+- the **adjacent-ring matrix** $m_{LL'}$ and the covariance of the lensing spectrum it gives at zeroth, first and
+  second order in the lensing: about a minute for all $L, L' \le 3500$, a few seconds for binned spectra;
+- the **n1 (alternating-ring) matrix** $n_{LL'}$, one row (all $L$ at fixed $L'$) at a time, and from it the $N^{(1)}$
+  bias: seconds per row on a multi-core machine.
 
 ## Installation
 
 ```bash
 git clone git@github.com:carronj/qescov.git
 cd qescov
-pip install -e .              # numpy and lenspyx
+pip install -e .              # numpy, lenspyx and ducc0
 pip install -e ".[demos]"     # matplotlib, for the demo scripts
 pip install -e ".[tests]"     # pytest
 ```
+
+The demo of the $N^{(1)}$ bias optionally compares with the flat-sky
+[lensitbiases](https://github.com/carronj/lensitbiases), if installed.
 
 ## Quick start
 
@@ -35,6 +40,19 @@ cov0_b, cov1_b, cov2_b = mtt.cov_m_matrices_binned(binning)
 
 `binning` can hold any weights, for example inverse-variance weights within each bin (see the binned demo).
 
+```python
+from qescov import nMatrixTT
+
+ntt = nMatrixTT(nlev_t=5., beam_fwhm=1., lmin_ivf=500, lmax_ivf=3500, lmax_qlm=7000)
+row = ntt.n_matrix_row(100)                 # n_{L, 100} for all 0 <= L <= lmax_qlm
+n1_100 = row @ ntt.cl_kk / (201. * ntt.response()[100] ** 2)   # N1 bias of the normalized QE at L = 100
+```
+
+`nMatrixTT` is a subclass of `mMatrixTT` (same arguments, filter, kernel and response). Since $n_{LL'}$ is symmetric,
+the row at $L' = L$ gives the $N^{(1)}$ bias at $L$. $n_{LL'}$ is nonzero up to $L' = 2\,\ell_{\max}^{\rm ivf}$: for
+the bias, use `lmax_qlm = 2 * lmax_ivf` (stopping at 2000 misses 8 to 18% of it for the defaults). This only adds
+quadrature points; the cost of a row grows with the fixed $L'$ (about 16 s at $L' = 2000$ on 18 cores).
+
 ## What is computed
 
 With the whitened TT kernel $s_{\ell_1\ell_2L} = \sqrt{F_{\ell_1}F_{\ell_2}}\, f_{\ell_1\ell_2L}$ ($f$ the Okamoto-Hu
@@ -52,6 +70,18 @@ $$\text{Cov}^{(0,1,2)}(\hat C_L, \hat C_{L'}) = \frac{m_{LL'}}{(2L+1)(2L'+1)\mat
 The factors 4, 8, 8 count the equal diagrams; they are the constant `MULTIPLICITY` in `qescov/m_matrix_tt.py`, where
 the counts are written out. RD-N0 removes the zeroth and first orders. Everything is in convergence ($\kappa$) units.
 
+The n1 matrix is the alternating ring,
+
+$$n_{LL'} = \frac 12 (-1)^{L+L'} \sum_{\ell_1\ell_2\ell_3\ell_4}
+\begin{Bmatrix}\ell_1 & \ell_2 & L \\ \ell_3 & \ell_4 & L'\end{Bmatrix}
+s_{\ell_1\ell_2L}\, s_{\ell_2\ell_3L'}\, s_{\ell_3\ell_4L}\, s_{\ell_4\ell_1L'}, \qquad
+N^{(1)}_L = \frac{1}{(2L+1)\mathcal R_L^2} \sum_{L'} n_{LL'} C^{\kappa\kappa}_{L'}.$$
+
+A row is computed with a sum over $M'$ of Wigner transforms, batched over $M'$ in multi-threaded ducc0 calls
+(`qescov/batched_wigners.py`); the module docstring of `qescov/n_matrix_tt.py` gives the algorithm. It agrees with
+the flat-sky lensitbiases $N^{(1)}$ to better than 1% above $L \sim 150$, the difference below following that of
+the flat-sky $N^{(0)}$.
+
 ## Assumptions and scope
 
 - Optimal weights: the same spectrum in the QE weights and the responses (`cl_tt_kernel`, default: gradient-lensed
@@ -60,8 +90,9 @@ the counts are written out. RD-N0 removes the zeroth and first orders. Everythin
   temperature only.
 - Lensing to leading order at each insertion; orders 0, 1, 2 are an expansion in $C^{\kappa\kappa}$.
 - Normalized QEs with the analytic response.
-- Only the adjacent-ring terms so far. The Gaussian and n-like (alternating) rings, $n^{(1)}$, and other connected terms are
-  not included, so the covariances here are pieces of the total, not the total.
+- The covariances from `mMatrixTT` contain the adjacent-ring terms only. The Gaussian and n-like (alternating) rings
+  and other connected terms are not included, so they are pieces of the total, not the total. `nMatrixTT` gives the
+  $n_{LL'}$ of the alternating rings, row by row, but not yet their covariance.
 
 The module docstring of `qescov/m_matrix_tt.py` gives the derivation, the separable spin-1 form of the TT kernel used
 for the Wigner transforms, and the numerical accuracy ($\sim 10^{-6}$ at the lowest $L$, better above).
@@ -76,8 +107,18 @@ python scripts/demo_m_matrices_binned.py      # 20 log bins, inverse-variance we
 Each plots the three covariances relative to the Gaussian variance $2(C^{\kappa\kappa}_L + N_L)^2/(2L+1)$, in
 `output/m_matrix_demo/`. Run with `-h` for the options (noise, beam, multipole ranges, bins).
 
+```bash
+python scripts/demo_n_matrix_rows.py          # rows of n_LL' at a few L', about 30 s
+python scripts/demo_n1_bias.py                # N1 from 20 rows, with lensitbiases if installed, about 2 min
+```
+
+Both save to `output/n_matrix_demo/`.
+
 ## Tests
 
 ```bash
 python -m pytest tests
 ```
+
+The tests of `nMatrixTT` compare its rows with the trace definition of $n_{LL'}$ (explicit matrices over the CMB
+modes, small multipoles), and the batched transforms with those of lenspyx.
