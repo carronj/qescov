@@ -108,7 +108,7 @@ Each plots the three covariances relative to the Gaussian variance $2(C^{\kappa\
 `output/m_matrix_demo/`. Run with `-h` for the options (noise, beam, multipole ranges, bins).
 
 ```bash
-python scripts/demo_n_matrix_rows.py          # rows of n_LL' at a few L', about 30 s
+python scripts/demo_n_matrix_rows.py          # rows of n_LL' as contributions to N1 at a few L, about 30 s
 python scripts/demo_n1_bias.py                # N1 from 20 rows, with lensitbiases if installed, about 2 min
 ```
 
