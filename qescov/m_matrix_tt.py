@@ -118,12 +118,14 @@ MULTIPLICITY = {
 class _SeparableTerm:
     """One term c_L a_l1 b_l2 (l1 l2 L; s1 s2 sL) of a kernel.
 
-    b_name labels the shape of b_l, so that terms with the same b_l can be summed before the transform back to l."""
+    a_name and b_name label the shapes of a_l and b_l, so that terms with the same legs can be summed before a
+    transform."""
 
-    def __init__(self, c: np.ndarray, a: np.ndarray, b: np.ndarray, b_name: str, spins: tuple):
+    def __init__(self, c: np.ndarray, a: np.ndarray, b: np.ndarray, a_name: str, b_name: str, spins: tuple):
         self.c = c
         self.a = a
         self.b = b
+        self.a_name = a_name
         self.b_name = b_name
         self.s1, self.s2, self.sL = spins
 
@@ -204,8 +206,10 @@ class mMatrixTT:
 
         terms = []
         for s in (1, -1):
-            terms.append(_SeparableTerm(c, a=gradient_leg, b=plain_leg, b_name='plain', spins=(s, 0, -s)))
-            terms.append(_SeparableTerm(c, a=plain_leg, b=gradient_leg, b_name='gradient', spins=(0, s, -s)))
+            terms.append(_SeparableTerm(c, a=gradient_leg, b=plain_leg, a_name='gradient', b_name='plain',
+                                        spins=(s, 0, -s)))
+            terms.append(_SeparableTerm(c, a=plain_leg, b=gradient_leg, a_name='plain', b_name='gradient',
+                                        spins=(0, s, -s)))
         return terms
 
     # --- A_L(l) and R_L from Wigner transforms ---
@@ -214,8 +218,8 @@ class mMatrixTT:
         """Gauss-Legendre nodes, the pairs (i, j) of separable terms of s, and their correlation functions xi^ij (step 1)
 
         A_L(l) = sum_l' s_{l' l L}^2 is a sum over pairs of terms of the two factors s."""
-        terms = self._whitened_kernel_terms()
-        self._term_pairs = [(ti, tj) for ti in terms for tj in terms]
+        self._terms = self._whitened_kernel_terms()
+        self._term_pairs = [(ti, tj) for ti in self._terms for tj in self._terms]
 
         # Exact for integrands of degree 2 lmax_ivf + lmax_qlm
         n_nodes = (2 * self.lmax_ivf + self.lmax_qlm) // 2 + 1
