@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "qescov"
+version = "0.1.0"
+description = "Covariances of the spectra of CMB lensing quadratic estimators"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+    "numpy",
+    "lenspyx",  # Wigner transforms (lenspyx.wigners), FFP10 spectra, QE response used in a check
+]
+
+[project.optional-dependencies]
+demos = ["matplotlib"]
+tests = ["pytest"]
+
+[tool.setuptools]
+packages = ["qescov"]
