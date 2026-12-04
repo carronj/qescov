@@ -98,3 +98,18 @@ def test_n_matrix_is_symmetric(ntt):
     rows = {Lp: ntt.n_matrix_row(Lp) for Lp in (1, 2, 5, LMAX_QLM)}
     for Lp, Lq in itertools.combinations(rows, 2):
         assert np.isclose(rows[Lp][Lq], rows[Lq][Lp], rtol=1e-9, atol=0.)
+
+
+def test_n1_bias_matches_sum_over_columns(ntt):
+    """n1_bias uses the row at L' = L; the sum over L' of the column at L from all rows must agree (symmetry of n)"""
+    rows = {Lp: ntt.n_matrix_row(Lp) for Lp in range(1, LMAX_QLM + 1)}
+    response = ntt.response()
+    Ls = [1, 3, LMAX_QLM]
+    with pytest.warns(UserWarning, match='truncates'):
+        unnormalized = ntt.n1_bias(Ls, normalized=False)
+    with pytest.warns(UserWarning, match='truncates'):
+        normalized = ntt.n1_bias(Ls)
+    for index, L in enumerate(Ls):
+        from_columns = sum(rows[Lp][L] * ntt.cl_kk[Lp] for Lp in rows) / (2. * L + 1.)
+        assert np.isclose(unnormalized[index], from_columns, rtol=1e-9, atol=0.)
+        assert np.isclose(normalized[index], from_columns / response[L] ** 2, rtol=1e-9, atol=0.)

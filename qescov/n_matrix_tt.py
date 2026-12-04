@@ -54,8 +54,11 @@ Example
     from qescov.n_matrix_tt import nMatrixTT
     ntt = nMatrixTT(nlev_t=5., beam_fwhm=1., lmin_ivf=500, lmax_ivf=3500, lmax_qlm=7000)
     row = ntt.n_matrix_row(100)        # n_{L, 100} for 0 <= L <= lmax_qlm
-    n1_100 = row @ ntt.cl_kk / (201. * ntt.response()[100] ** 2)   # N1 bias of the normalized QE at L = 100
+    n1 = ntt.n1_bias([10, 100, 1000])  # N1 bias of the normalized QE at L = 10, 100, 1000
 """
+import warnings
+from typing import Sequence, Union
+
 import numpy as np
 from lenspyx.wigners import wignercoeff
 
@@ -209,3 +212,32 @@ class nMatrixTT(mMatrixTT):
             integral = self._adjoint(product, ti.sL, tk.sL, self.lmax_qlm)
             row += (-1) ** (ti.sL % 2) * ti.c * tk.c * integral
         return row / 16.
+
+    def n1_bias(self, Ls: Union[Sequence[int], np.ndarray], normalized: bool = True, block_size: int = 128, nthreads: int = 0):
+        """N1 bias of the lensing spectrum at the multipoles Ls, kappa units, shape (len(Ls),)
+
+            n^(1)_L = sum_L' n_{LL'} C^kk_L' / (2L + 1),      N1_L = n^(1)_L / R_L^2 (normalized QE).
+
+        n_{LL'} is symmetric, so the row at fixed L' = L gives the bias at L: one row per L, with cost growing with L
+        (about 16 s at L = 2000 for lmax_ivf = 3500 on 18 cores). The sum over L' runs to lmax_qlm; n_{LL'} is nonzero
+        up to L' = 2 lmax_ivf, and a smaller lmax_qlm misses part of the bias (8 to 18% at L = 100 to 2000 for
+        lmax_qlm = 2000, lmax_ivf = 3500), hence the warning. The bias is smooth in L: a few tens of log-spaced L and
+        an interpolation give the curve.
+
+        Args:
+            Ls: multipoles 1 <= L <= lmax_qlm (list or 1D integer array)
+            normalized: if True (default), the bias of the normalized QE spectrum, divided by R_L^2; if False, that of
+                        the unnormalized QE spectrum
+            block_size, nthreads: as in n_matrix_row"""
+        if self.lmax_qlm < 2 * self.lmax_ivf:
+            warnings.warn('n1_bias: lmax_qlm = %d < 2 lmax_ivf = %d truncates the sum over L\'' % (
+                self.lmax_qlm, 2 * self.lmax_ivf))
+        assert self.cl_kk.size == self.lmax_qlm + 1, 'cl_kk must extend to lmax_qlm'
+        response = self.response()
+        bias = np.zeros(len(Ls))
+        for index, L in enumerate(Ls):
+            row = self.n_matrix_row(L, block_size=block_size, nthreads=nthreads)
+            bias[index] = row @ self.cl_kk / (2. * L + 1.)
+            if normalized:
+                bias[index] /= response[L] ** 2
+        return bias

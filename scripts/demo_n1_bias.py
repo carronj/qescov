@@ -36,19 +36,6 @@ from qescov.n_matrix_tt import nMatrixTT
 BLUE, ORANGE, AQUA, YELLOW = '#257de0', '#f47230', '#00b894', '#f2a600'
 
 
-def n1_bias(ntt: nMatrixTT, Ls, nthreads: int):
-    """Normalized N1_L in kappa units at each L, from the rows at L' = L"""
-    response = ntt.response()
-    cl_kk = ntt.cl_kk[:ntt.lmax_qlm + 1]
-    n1 = np.zeros(len(Ls))
-    for index, L in enumerate(Ls):
-        start = time.time()
-        n1[index] = ntt.n_matrix_row(L, nthreads=nthreads) @ cl_kk / ((2. * L + 1.) * response[L] ** 2)
-        print('L = %4d: N1 / N0 = %+.4f, N1 / C^kk = %+.4f  (%.1f s)' % (
-            L, n1[index] * response[L], n1[index] / cl_kk[L], time.time() - start))
-    return n1
-
-
 def lensitbiases_n1_bias(ntt: nMatrixTT, Lmax: int, lminbox: int, lmaxbox: int):
     """Normalized flat-sky N1_L of lensitbiases in kappa units, at the multipoles L <= Lmax of its box, with the
     filter and spectra of ntt and C^pp up to lmax_qlm"""
@@ -96,8 +83,10 @@ def main():
                     lmax_qlm=args.lmax_qlm)
     Ls = np.unique(np.int_(np.round(np.geomspace(args.Lmin, args.Lmax, args.nL))))
     start = time.time()
-    n1 = n1_bias(ntt, Ls, args.nthreads)
+    n1 = ntt.n1_bias(Ls, nthreads=args.nthreads)
     print('%d rows: %.1f s' % (Ls.size, time.time() - start))
+    for L, bias in zip(Ls, n1):
+        print('L = %4d: N1 / N0 = %+.4f, N1 / C^kk = %+.4f' % (L, bias * ntt.response()[L], bias / ntt.cl_kk[L]))
     if args.lensitbiases and importlib.util.find_spec('lensitbiases') is None:
         print('lensitbiases not installed: no flat-sky comparison')
         args.lensitbiases = False
