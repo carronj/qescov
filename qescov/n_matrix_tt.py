@@ -210,7 +210,7 @@ class nMatrixTT(mMatrixTT):
             ti, tk = self._terms[i], self._terms[k]
             integral = self._adjoint(product, ti.sL, tk.sL, self.lmax_qlm)
             row += (-1) ** (ti.sL % 2) * ti.c * tk.c * integral
-        return row / 16.
+        return row / 16.  # 1/2 (definition of n) x (1/2)^3 (three integrals of three d-functions: U, V and over L)
 
     def n1_bias(self, L: int, normalized: bool = True, block_size: int = 128, nthreads: int = 0):
         """N1 bias of the lensing spectrum at the multipole L, kappa units
