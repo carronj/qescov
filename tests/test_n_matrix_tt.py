@@ -112,3 +112,13 @@ def test_n1_bias_matches_sum_over_columns(ntt):
         from_columns = sum(rows[Lp][L] * ntt.cl_kk[Lp] for Lp in rows) / (2. * L + 1.)
         assert np.isclose(unnormalized, from_columns, rtol=1e-9, atol=0.)
         assert np.isclose(normalized, from_columns / response[L] ** 2, rtol=1e-9, atol=0.)
+
+
+def test_rows_beyond_lmax_ivf():
+    """L' >= lmax_ivf: the M' with transform spins beyond lmax_ivf vanish and are skipped; rows still match the trace"""
+    ntt_wide = nMatrixTT(lmin_ivf=LMIN_IVF, lmax_ivf=LMAX_IVF, lmax_qlm=2 * LMAX_IVF - 2)
+    for Lp in (LMAX_IVF, LMAX_IVF + 2, 2 * LMAX_IVF - 2):
+        row = ntt_wide.n_matrix_row(Lp)
+        assert np.allclose(row, ntt_wide.n_matrix_row(Lp, use_symmetries=False), rtol=1e-10, atol=0.)
+        for L in (2, LMAX_IVF + 1):
+            assert np.isclose(row[L], n_from_trace(ntt_wide, L, Lp), rtol=1e-9, atol=0.)

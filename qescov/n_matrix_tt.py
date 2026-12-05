@@ -171,20 +171,26 @@ class nMatrixTT(mMatrixTT):
         spins_L = sorted({t.sL for t in self._terms})
         d_Lp_plus = {s: self._d_Lp(Lp, Mps, s, nthreads) for s in spins_L}  # d^L'_{M', s}
         d_Lp_minus = {s: self._d_Lp(Lp, -Mps, s, nthreads) for s in spins_L}  # d^L'_{-M', s}
-        signs = weights * np.where(Mps % 2 == 0, 1., -1.)
+        all_signs = weights * np.where(Mps % 2 == 0, 1., -1.)
         for i in first_terms:
             ti = self._terms[i]
-            U = self._U(i, Lp, Mps, d_Lp_plus, nthreads)
-            V = self._V(i, Lp, Mps, d_Lp_minus, nthreads)
+            # U^i_M' and V^i_M' vanish when the first spin of their transforms exceeds lmax_ivf (d^l_{m s} = 0 for
+            # l < |m|, and the CMB legs stop at lmax_ivf): these M' are skipped (ducc0 requires m <= lmax anyway)
+            kept = (np.abs(Mps + ti.s2) <= self.lmax_ivf) & (np.abs(Mps - ti.s1) <= self.lmax_ivf)
+            if not np.any(kept):
+                continue
+            Mps_kept, signs = Mps[kept], all_signs[kept]
+            U = self._U(i, Lp, Mps_kept, {s: d[kept] for s, d in d_Lp_plus.items()}, nthreads)
+            V = self._V(i, Lp, Mps_kept, {s: d[kept] for s, d in d_Lp_minus.items()}, nthreads)
             # xi^{ki} depends on k only through (a^k, s1^k), xit^{ki} through (b^k, s2^k)
             xis, xits = {}, {}
             for k, tk in enumerate(self._terms):
                 if (tk.a_name, tk.s1) not in xis:
                     xis[(tk.a_name, tk.s1)] = batched_wigners.synthesis(
-                        tk.a[None, :] * U, self._theta, Mps + ti.s2, tk.s1, nthreads)
+                        tk.a[None, :] * U, self._theta, Mps_kept + ti.s2, tk.s1, nthreads)
                 if (tk.b_name, tk.s2) not in xits:
                     xits[(tk.b_name, tk.s2)] = batched_wigners.synthesis(
-                        tk.b[None, :] * V, self._theta, -(Mps - ti.s1), tk.s2, nthreads)
+                        tk.b[None, :] * V, self._theta, -(Mps_kept - ti.s1), tk.s2, nthreads)
                 xi, xit = xis[(tk.a_name, tk.s1)], xits[(tk.b_name, tk.s2)]
                 accumulated[(i, k)] += np.einsum('n,nt,nt->t', signs, xi, xit)
 
@@ -198,7 +204,6 @@ class nMatrixTT(mMatrixTT):
             block_size: number of M' done together in each ducc0 transform (memory grows with it)
             nthreads: number of threads of the ducc0 transforms (0, the default: all hardware threads)"""
         assert 1 <= Lp <= self.lmax_qlm, Lp
-        assert Lp + 1 <= self.lmax_ivf, 'the transforms assume L\' < lmax_ivf'
         first_terms, Mps, weights = self._sum_plan(Lp, use_symmetries)
         accumulated = {(i, k): np.zeros(self._theta.size) for i in first_terms for k in range(len(self._terms))}
         for start in range(0, Mps.size, block_size):
