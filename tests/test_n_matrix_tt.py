@@ -122,3 +122,17 @@ def test_rows_beyond_lmax_ivf():
         assert np.allclose(row, ntt_wide.n_matrix_row(Lp, use_symmetries=False), rtol=1e-10, atol=0.)
         for L in (2, LMAX_IVF + 1):
             assert np.isclose(row[L], n_from_trace(ntt_wide, L, Lp), rtol=1e-9, atol=0.)
+
+
+def test_cov_n_matrix_row_orders(ntt):
+    """cov_n_matrix_row against 2 n_LL' [1, 2(x + y), x^2 + y^2] / ((2L + 1)(2L' + 1) R_L^2 R_L'^2), x = R_L C^kk_L"""
+    Lp = 3
+    cov0, cov1, cov2 = ntt.cov_n_matrix_row(Lp)
+    row = ntt.n_matrix_row(Lp)
+    R = ntt.response()
+    Ls = np.arange(LMAX_QLM + 1)
+    x, y = R * ntt.cl_kk, R[Lp] * ntt.cl_kk[Lp]
+    gaussian_ring = np.zeros(LMAX_QLM + 1)
+    gaussian_ring[1:] = 2. * row[1:] / ((2. * Ls[1:] + 1.) * (2. * Lp + 1.) * R[1:] ** 2 * R[Lp] ** 2)
+    for cov, dressing in zip((cov0, cov1, cov2), (1., 2. * (x + y), x ** 2 + y ** 2)):
+        assert np.allclose(cov, gaussian_ring * dressing, rtol=1e-12, atol=0.)

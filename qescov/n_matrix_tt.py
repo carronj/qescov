@@ -16,6 +16,34 @@ normalized one), and the n-like rings of the covariance of the lensing spectrum.
 L' = 2 lmax_ivf: for the bias, use lmax_qlm = 2 lmax_ivf (truncating at 2000 for lmax_ivf = 3500 misses 8 to 18% of
 the bias). Only the free index of a row needs it: the cost grows through the quadrature only.
 
+From n to the covariance of the lensing spectrum
+------------------------------------------------
+The n-like ring (the four QEs on one loop, alternating between the two spectra) contributes at zeroth, first and second
+order in the lensing, all n_{LL'} times per-L factors (QEfeynman_noClaude.tex, Eq. (dressed_noC)). For the
+unnormalized QE g_LM, with x = R_L C^kk_L and y = R_L' C^kk_L',
+
+    Cov^n-ring(C_L, C_L') = 2 n_{LL'} [1 + 2(x + y) + x^2 + y^2] / ((2L + 1)(2L' + 1)).
+
+A QE lensed within itself gives x (its 1/2 included), and the insertion at the end of its wavy line, for optimal
+weights, acts as that QE in the ring. For the spectrum of the normalized QE (divided by R_L^2 R_L'^2), N_L = 1 / R_L,
+
+    Cov^(0)(C_L, C_L') = MULTIPLICITY[0] n_{LL'} h^N_L h^N_L'
+    Cov^(1)(C_L, C_L') = MULTIPLICITY[1] n_{LL'} (h^C_L h^N_L' + h^N_L h^C_L')
+    Cov^(2)(C_L, C_L') = MULTIPLICITY[2] n_{LL'} (h^CC_L h^N_L' + h^N_L h^CC_L')
+
+with the per-L factors of qescov.m_matrix_tt, h^N_L = N_L / ((2L + 1) R_L) and h^C_L = C^kk_L / ((2L + 1) R_L), and
+h^CC_L = (C^kk_L)^2 / (2L + 1). The multiplicities 2, 4, 2 count the equal diagrams, each ring giving 2 n_{LL'} after
+the sums over M and M' (each QE carries 1/2):
+    - zeroth order: 1 alternating cyclic order of the four QEs x 16 pairings x (1/2)^4 = 1 ring;
+    - first order: 2 QEs (g_L or g_-L) lensed within themselves x 8 pairings of the other three x 1 line on which the
+      insertion makes the ring alternating x (1/2)^3 = 2 rings per x, and likewise for y (the other two lines give the
+      adjacent ring of qescov.m_matrix_tt);
+    - second order: both QEs of one spectrum lensed within themselves x 2 pairings of the maps of the other x 2
+      attachments of the two insertions x (1/2)^2 = 1 ring per x^2 (or y^2). One QE of each spectrum lensed within
+      itself (the xy terms) gives the adjacent ring instead, in qescov.m_matrix_tt.
+None of them is removed by RD-N0: no plain contraction joins the two QEs of a spectrum. The first and second orders
+are the signal of one spectrum (one or both of its QEs) times the Gaussian or realized n1 of the other.
+
 How it is computed (Appendix 'Numerical evaluation of the n1 matrix' of the note)
 -------------------------------------------------------------------------------
 Each kernel is a sum of four separable terms s_{l1 l2 L} = sum_i c^i_L a^i_l1 b^i_l2 (l1 l2 L; s1^i s2^i sL^i).
@@ -55,6 +83,7 @@ Example
     ntt = nMatrixTT(nlev_t=5., beam_fwhm=1., lmin_ivf=500, lmax_ivf=3500, lmax_qlm=7000)
     row = ntt.n_matrix_row(100)        # n_{L, 100} for 0 <= L <= lmax_qlm
     n1 = ntt.n1_bias(100)              # N1 bias of the normalized QE at L = 100
+    cov0, cov1, cov2 = ntt.cov_n_matrix_row(100)  # n-ring covariance of C_L, C_100 at orders 0, 1, 2, all L
 """
 import warnings
 
@@ -64,6 +93,20 @@ from lenspyx.wigners import wignercoeff
 from qescov.m_matrix_tt import mMatrixTT, _correlation_function
 
 from qescov import batched_wigners
+
+# Multiplicities of the n-like (alternating) ring in the covariance of the normalized QE spectrum, per order in the
+# lensing:
+#     Cov^(0) = MULTIPLICITY[0] n_LL' h^N_L h^N_L'
+#     Cov^(1) = MULTIPLICITY[1] n_LL' (h^C_L h^N_L' + h^N_L h^C_L')
+#     Cov^(2) = MULTIPLICITY[2] n_LL' (h^CC_L h^N_L' + h^N_L h^CC_L')
+# with h^N_L = N_L / ((2L + 1) R_L), h^C_L = C^kk_L / ((2L + 1) R_L), h^CC_L = (C^kk_L)^2 / (2L + 1). Each is (number of
+# equal rings) x 2, since a ring summed over M and M' is 2 n_LL' (see the module docstring for the counts). They assume
+# optimal weights.
+MULTIPLICITY = {
+    0: 2.,  # 1 ring: 1 alternating cyclic order x 16 pairings x (1/2)^4
+    1: 4.,  # 2 rings per x (or y): 2 QEs lensed within themselves x 8 pairings x 1 line x (1/2)^3
+    2: 2.,  # 1 ring per x^2 (or y^2): both QEs of one spectrum lensed x 2 pairings x 2 attachments x (1/2)^2
+}
 
 
 class nMatrixTT(mMatrixTT):
@@ -242,3 +285,30 @@ class nMatrixTT(mMatrixTT):
         if normalized:
             bias /= self.response()[L] ** 2
         return bias
+
+    def cov_n_matrix_row(self, Lp: int, block_size: int = 128, nthreads: int = 0):
+        """n-like ring covariance of the normalized QE spectrum, Cov(C_L, C_L') at orders 0, 1 and 2 in the lensing,
+        for all L at fixed L'
+
+        Returns:
+            (cov0, cov1, cov2), each of shape (lmax_qlm + 1,), zero at L = 0:
+                cov0 = MULTIPLICITY[0] n_LL' h^N_L h^N_L',
+                cov1 = MULTIPLICITY[1] n_LL' (h^C_L h^N_L' + h^N_L h^C_L'),
+                cov2 = MULTIPLICITY[2] n_LL' (h^CC_L h^N_L' + h^N_L h^CC_L'),
+            with h^N_L = N_L / ((2L + 1) R_L), h^C_L = C^kk_L / ((2L + 1) R_L), h^CC_L = (C^kk_L)^2 / (2L + 1), and
+            MULTIPLICITY = 2, 4, 2 (module constant; see the module docstring, also for the assumptions). None of
+            them is removed by RD-N0. The cross terms in xy are adjacent rings, in qescov.m_matrix_tt.
+
+        Args:
+            Lp: the fixed L'
+            block_size, nthreads: as in n_matrix_row"""
+        assert self.cl_kk.size == self.lmax_qlm + 1, 'cl_kk must extend to lmax_qlm'
+        row = self.n_matrix_row(Lp, block_size=block_size, nthreads=nthreads)
+        noise_weight, signal_weight = self._covariance_weights()
+        Ls = np.arange(self.lmax_qlm + 1)
+        squared_signal_weight = self.cl_kk ** 2 / (2. * Ls + 1.)
+        cov0 = MULTIPLICITY[0] * row * noise_weight * noise_weight[Lp]
+        cov1 = MULTIPLICITY[1] * row * (signal_weight * noise_weight[Lp] + noise_weight * signal_weight[Lp])
+        cov2 = MULTIPLICITY[2] * row * (squared_signal_weight * noise_weight[Lp]
+                                        + noise_weight * squared_signal_weight[Lp])
+        return cov0, cov1, cov2  # zero at L = 0, where n_LL' = 0
