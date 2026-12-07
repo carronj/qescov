@@ -1,4 +1,4 @@
-"""Tests of qescov.n_matrix_tt.nMatrixTT and qescov.batched_wigners, at small multipoles (a few seconds).
+"""Tests of qescov.n_matrix_tt.nMatrixTT and qescov.utils.batched_wigners, at small multipoles (a few seconds).
 
     python -m pytest tests
 
@@ -14,7 +14,7 @@ import pytest
 from ducc0.misc import wigner3j_int
 from lenspyx.wigners import wignerpos, wignercoeff, get_thgwg
 
-from qescov import batched_wigners
+from qescov.utils import batched_wigners
 from qescov.n_matrix_tt import nMatrixTT
 
 LMIN_IVF, LMAX_IVF, LMAX_QLM = 2, 8, 6

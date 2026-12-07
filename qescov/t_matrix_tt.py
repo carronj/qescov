@@ -45,8 +45,8 @@ tau_{L,-M} = tau_{LM}, so only M >= 0 is computed. At fixed L', for each M: one 
 gives u for all l2; one synthesis per (b^i, k), summed over j beforehand, gives Phi; the products xi1 Phi are summed
 over the terms i and k with the same L- and K-dependence of c, and one adjoint transform per such class gives tau for
 all L. The M play the role of the m of a spherical harmonic transform, and a block of M is one multi-threaded ducc0
-call (qescov.batched_wigners), as for the n1 rows. Finally, for each L, the 3j (K L L'; 0 M -M) for all K come from
-one recursion per M (ducc0.misc.wigner3j_int), and the sum over M is a small matrix-vector product.
+call (qescov.utils.batched_wigners), as for the n1 rows. Finally, for each L, the 3j (K L L'; 0 M -M) for all K come
+from one recursion per M (ducc0.misc.wigner3j_int), and the sum over M is a small matrix-vector product.
 
 The six zero-spin terms. With w_l = l(l + 1), h_l = sqrt((2l + 1) F_l), k_l = C_l h_l (C_l = cl_tt_kernel), and
 c0_L = 2 sqrt((2L + 1) / 16pi) / w_L (kappa units),
@@ -71,7 +71,7 @@ Example
 import numpy as np
 from ducc0.misc import wigner3j_int
 
-from qescov import batched_wigners
+from qescov.utils import batched_wigners
 from qescov.m_matrix_tt import _correlation_function
 from qescov.n_matrix_tt import nMatrixTT
 

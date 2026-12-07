@@ -118,8 +118,8 @@ C^{\kappa\kappa}_L$, $y = \mathcal R_{L'} C^{\kappa\kappa}_{L'}$. The factors 2,
 covariances of `mMatrixTT`.
 
 A row of $n_{LL'}$ is computed with a sum over $M'$ of Wigner transforms, batched over $M'$ in multi-threaded ducc0 calls
-(`qescov/batched_wigners.py`); the module docstring of `qescov/n_matrix_tt.py` gives the algorithm. It agrees with
-the flat-sky lensitbiases $N^{(1)}$ to better than 1% above $L \sim 150$, the difference below following that of
+(`qescov/utils/batched_wigners.py`); the module docstring of `qescov/n_matrix_tt.py` gives the algorithm. It agrees
+with the flat-sky lensitbiases $N^{(1)}$ to better than 1% above $L \sim 150$, the difference below following that of
 the flat-sky $N^{(0)}$. A row of $t_{LL'K}$ uses the same batched transforms, over the projection $M$ that recouples
 $L$ and $L'$, with the TT kernel written as six zero-spin separable terms; `qescov/t_matrix_tt.py` gives the
 algorithm.

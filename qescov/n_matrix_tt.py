@@ -68,7 +68,7 @@ the sum over M' is done on the nodes, and a last adjoint transform per pair (i, 
 
 All transforms of U, V, xi and xit have a first spin M' + (a constant) and a second spin in {0, +-1}: the M' play the
 role of the m of a spherical harmonic transform, and the transforms of a block of M' are one multi-threaded ducc0 call
-(qescov.batched_wigners).
+(qescov.utils.batched_wigners).
 
 Assumptions: those of qescov.m_matrix_tt (optimal weights, full sky, isotropic filtering, temperature only, kappa
 units), and real reduced weights symmetric in l1 <-> l2.
@@ -92,7 +92,7 @@ from lenspyx.wigners import wignercoeff
 
 from qescov.m_matrix_tt import mMatrixTT, _correlation_function
 
-from qescov import batched_wigners
+from qescov.utils import batched_wigners
 
 # Multiplicities of the n-like (alternating) ring in the covariance of the normalized QE spectrum, per order in the
 # lensing:
