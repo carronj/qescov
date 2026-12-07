@@ -1,0 +1,387 @@
+\documentclass[prd, superscriptaddress, tightenlines, nofootinbib, amsfonts, amsmath, onecolumn, notitlepage]{revtex4-2}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{bm}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usepackage{booktabs}
+\usepackage[colorlinks=true, linkcolor=blue, citecolor=blue, urlcolor=blue]{hyperref}
+
+\newcommand{\bL}{\mathbf L} % lensing mode (L, M)
+\newcommand{\bK}{\mathbf K}
+\newcommand{\threej}[6]{\begin{pmatrix} #1 & #2 & #3 \\ #4 & #5 & #6 \end{pmatrix}}
+\newcommand{\sixj}[6]{\begin{Bmatrix} #1 & #2 & #3 \\ #4 & #5 & #6 \end{Bmatrix}}
+\newcommand{\av}[1]{\left\langle #1 \right\rangle}
+\newcommand{\nmat}{\mathsf n} % alternating (n1-like) ring
+\newcommand{\mmat}{\mathsf m} % adjacent ring
+\newcommand{\tmat}{\mathsf t} % reduced triangle
+\newcommand{\Ckk}{C^{\kappa\kappa}}
+\newcommand{\code}[1]{\texttt{#1}}
+
+\usetikzlibrary{decorations.pathmorphing}
+\tikzset{
+	qe/.style={circle, fill=black, inner sep=1.5pt},       % QE leg g_L
+	lv/.style={circle, draw, fill=white, inner sep=1.5pt}, % lensing insertion f_K
+	cmb/.style={thick},                                    % filtered CMB propagator
+	phi/.style={decorate, decoration={snake, amplitude=1.3pt, segment length=4pt}}, % C^kk
+	map/.style={circle, draw, fill=gray!25, inner sep=1.8pt},              % one CMB map
+	qebar/.style={line width=6pt, gray!30, line cap=round},                % pairs two maps into one QE
+}
+% Eight-map frame: maps 1-4 build the two QEs of C_L (top), maps 5-8 those of C_L' (bottom).
+\newcommand{\eightmaps}{%
+	\foreach \i/\x/\y in {1/0/1.6, 2/0.7/1.6, 3/2.1/1.6, 4/2.8/1.6, 5/0/0, 6/0.7/0, 7/2.1/0, 8/2.8/0}
+		\coordinate (m\i) at (\x, \y);
+	\foreach \p/\q in {1/2, 3/4, 5/6, 7/8}
+		\draw[qebar] (m\p) -- (m\q);
+	\node[font=\scriptsize, anchor=east] at (-0.2, 1.6) {$\bL$};
+	\node[font=\scriptsize, anchor=east] at (-0.2, 0) {$\bL'$};
+	\node[font=\scriptsize, anchor=west] at (3.0, 1.6) {$-\bL$};
+	\node[font=\scriptsize, anchor=west] at (3.0, 0) {$-\bL'$};
+}
+\newcommand{\drawmaps}{\foreach \i in {1, ..., 8} \node[map] at (m\i) {};}
+
+\begin{document}
+\title{\texttt{qescov}: the implemented formulas}
+\begin{abstract}
+This document lists the formulas that \texttt{qescov} implements for the covariance of the full-sky $TT$ lensing power spectrum reconstructed with the quadratic estimator (QE), with their diagrams and their multiplicity factors. It states what each class and method returns, but not how it is computed (Wigner transforms, quadratures, batching): see the module docstrings for that, and \texttt{QEfeynman\_noClaude.tex} (qecov repository) for the derivations.
+\end{abstract}
+\maketitle
+\tableofcontents
+
+\section{Setup and conventions}\label{sec:setup}
+
+\paragraph{Assumptions.} These hold for every formula below.
+\begin{enumerate}
+	\item Temperature only, full sky, isotropic filtering: white noise $N_\ell$ and a Gaussian beam $b_\ell$, no mask.
+	\item The filter is $F_\ell = 1/C^{\rm tot}_\ell$, with $C^{\rm tot}_\ell = C^{\rm len}_\ell + N_\ell/b_\ell^2$, on $\ell_{\min} \le \ell \le \ell_{\max}$ (\code{lmin\_ivf}, \code{lmax\_ivf}). It is the true data covariance: the plain contraction of two whitened maps is the identity.
+	\item Optimal weights: the QE weight is the lensing response, with the same spectrum $C_\ell$ (\code{cl\_tt\_kernel}, by default the gradient-lensed spectrum). All the multiplicity factors rely on it.
+	\item Lensing at leading order in each lensed contraction, so that the covariance is expanded in powers of $\Ckk$. Everything is in convergence ($\kappa$) units.
+	\item Real reduced weights, symmetric in $\ell_1 \leftrightarrow \ell_2$, which holds for $TT$.
+\end{enumerate}
+
+\paragraph{The kernel.} With $\omega_\ell = \ell(\ell + 1)$, the whitened kernel, which is both the QE weight and the lensing response, is
+\begin{equation}\label{eq:kernel}
+	s_{\ell_1\ell_2L} = \sqrt{F_{\ell_1}F_{\ell_2}}\,\frac{2}{\omega_L}\sqrt{\frac{(2\ell_1 + 1)(2\ell_2 + 1)(2L + 1)}{16\pi}}\threej{\ell_1}{\ell_2}{L}{0}{0}{0}\left[C_{\ell_1}\left(\omega_L + \omega_{\ell_1} - \omega_{\ell_2}\right) + C_{\ell_2}\left(\omega_L + \omega_{\ell_2} - \omega_{\ell_1}\right)\right].
+\end{equation}
+This is the Okamoto--Hu response, whitened, with the factor $2/\omega_L$ that converts $\phi$ to $\kappa$. It is the signal-to-noise of the lensing mode $L$ carried by a pair of CMB modes.
+
+\paragraph{Estimator, response and spectrum.} The unnormalized QE and its full-sky matrix form are
+\begin{equation}
+	\hat g_{LM} = \frac 12\sum_{\ell_1m_1\ell_2m_2}(-1)^M\threej{\ell_1}{\ell_2}{L}{m_1}{m_2}{-M}s_{\ell_1\ell_2L}\,\bar X_{\ell_1m_1}\bar X_{\ell_2m_2} \equiv \frac 12\bar X^T g_{\bL}\bar X,
+\end{equation}
+where $\bar X$ are the whitened maps. The response and the normalized estimator are
+\begin{equation}\label{eq:response}
+	A_L(\ell) = \sum_{\ell'}s^2_{\ell'\ell L}, \qquad \mathcal R_L = \frac{1}{2(2L + 1)}\sum_\ell A_L(\ell), \qquad \hat\kappa_{LM} = \frac{\hat g_{LM}}{\mathcal R_L}, \qquad N_L = \frac{1}{\mathcal R_L},
+\end{equation}
+where $N_L$ is the Gaussian reconstruction noise (\code{response()} returns $\mathcal R_L$). The lensing spectrum estimate is
+\begin{equation}
+	\hat C_L = \frac{1}{2L + 1}\sum_M\hat\kappa_{LM}\hat\kappa_{-LM}, \qquad \hat\kappa_{-LM} \equiv \hat\kappa_{-\bL} = (-1)^M\hat\kappa_{L, -M} = \hat\kappa^*_{LM}.
+\end{equation}
+Throughout, the dimensionless lensing signal at the two multipoles is
+\begin{equation}
+	x = \mathcal R_L\Ckk_L, \qquad y = \mathcal R_{L'}\Ckk_{L'}.
+\end{equation}
+
+\paragraph{Per-$L$ weights.} The methods return the covariance of the normalized spectra $\hat C_L$. They multiply each matrix by the following per-$L$ factors:
+\begin{equation}\label{eq:weights}
+	h^N_L = \frac{N_L}{(2L + 1)\mathcal R_L} = \frac{1}{(2L + 1)\mathcal R^2_L}, \qquad h^C_L = \frac{\Ckk_L}{(2L + 1)\mathcal R_L} = \frac{x}{(2L + 1)\mathcal R^2_L}, \qquad h^{CC}_L = \frac{\left(\Ckk_L\right)^2}{2L + 1} = \frac{x^2}{(2L + 1)\mathcal R^2_L}.
+\end{equation}
+So a product such as $h^N_Lh^C_{L'}$ is $y/[(2L + 1)(2L' + 1)\mathcal R^2_L\mathcal R^2_{L'}]$, the factor $y$ times the normalization.
+
+\section{Diagram rules}\label{sec:rules}
+The covariance of $\hat C_L$ and $\hat C_{L'}$ is a sum of Wick contractions of eight maps. The four maps of $\hat C_L$ form the QEs $\hat g_{\bL}$ and $\hat g_{-\bL}$; the four of $\hat C_{L'}$ form $\hat g_{\bL'}$ and $\hat g_{-\bL'}$. Each diagram is drawn in two ways:
+\begin{itemize}
+	\item \emph{Wick form.} The eight maps sit in two rows, $\hat C_L$ on top and $\hat C_{L'}$ below. A grey bar pairs two maps into one QE. A solid line is a contraction. An open circle on a line makes it a lensed contraction, the response $s$ times $\kappa$. A wavy line is $\Ckk$, joining two lensed contractions.
+	\item \emph{Trace form.} A closed loop of contractions is a trace of the kernel matrices around it. A filled dot is a QE leg $g_{\pm\bL}$; an open circle is a lensing insertion $f_{\pm\bK}$. With harmonic indices, consecutive factors are contracted with the metric $(-1)^m\delta_{\ell\ell'}\delta_{m, -m'}$.
+\end{itemize}
+The factors are as follows:
+\begin{itemize}
+	\item $\frac 12$ for each QE;
+	\item a QE lensed within itself is a two-vertex loop, $\frac 12\text{Tr}(g_{\bL}f_{\bK}) = \delta_{\bK\bL}\mathcal R_L$. Its wavy line therefore carries $\bL$, and ends on an insertion $f_{-\bL}$ elsewhere. For optimal weights $f_{-\bL} = g_{\bL}$: the QE moves to the place of the insertion, at the cost of a factor $x$, its $\frac 12$ included;
+	\item mean-field subtraction removes the plain contraction within one QE;
+	\item RD-$N^{(0)}$ removes the diagrams in which the two QEs of one spectrum are joined by a plain (unlensed) contraction.
+\end{itemize}
+A multiplicity factor below is the number of equal diagrams of a class (pairings of the maps, choices of the lensed QEs, attachments of the wavy lines) times the $\frac 12$ factors of the QEs.
+
+\section{\texorpdfstring{The alternating ring $\nmat_{LL'}$ (class \code{nMatrixTT})}{The alternating ring n (class nMatrixTT)}}\label{sec:n}
+
+\paragraph{The matrix.} Around the alternating ring, the four QE legs alternate between the two spectra:
+\begin{equation}\label{eq:n}
+	\boxed{\nmat_{LL'} = \sum_{MM'}\frac 12\text{Tr}\left(g_{\bL}f_{\bL'}g_{-\bL}f_{-\bL'}\right) = \frac 12(-1)^{L + L'}\sum_{\ell_1\ell_2\ell_3\ell_4}\sixj{\ell_1}{\ell_2}{L}{\ell_3}{\ell_4}{L'}s_{\ell_1\ell_2L}\,s_{\ell_2\ell_3L'}\,s_{\ell_3\ell_4L}\,s_{\ell_4\ell_1L'}}.
+\end{equation}
+It is symmetric, and nonzero up to $L' = 2\ell_{\max}$. \code{n\_matrix\_row(Lp)} returns $\nmat_{LL'}$ for all $L \le$ \code{lmax\_qlm} at fixed $L'$.
+
+\paragraph{The $N^{(1)}$ bias.} The same matrix, with lensing insertions in place of two QE legs, gives the bias (\code{n1\_bias(L)})
+\begin{equation}
+	N^{(1)}_L = \frac{1}{(2L + 1)\mathcal R_L^2}\sum_{L'}\nmat_{LL'}\Ckk_{L'},
+\end{equation}
+or without the $1/\mathcal R_L^2$ for the unnormalized QE. The sum must run to $L' = 2\ell_{\max}$.
+
+\paragraph{The covariance.} The alternating ring appears at zeroth, first and second order in the lensing (Fig.~\ref{fig:n_ring}). For the unnormalized QE,
+\begin{equation}
+	\text{Cov}^{\nmat}\left(\bar C_L, \bar C_{L'}\right) = \frac{2\nmat_{LL'}}{(2L + 1)(2L' + 1)}\left[1 + 2(x + y) + x^2 + y^2\right].
+\end{equation}
+\code{cov\_n\_matrix\_row(Lp)} returns its three orders for the normalized QE, for all $L$ at fixed $L'$:
+\begin{equation}\label{eq:cov_n}\boxed{
+	\begin{aligned}
+	\text{Cov}^{\nmat, (0)}\left(\hat C_L, \hat C_{L'}\right) &= 2\,\nmat_{LL'}\,h^N_Lh^N_{L'}, \\
+	\text{Cov}^{\nmat, (1)}\left(\hat C_L, \hat C_{L'}\right) &= 4\,\nmat_{LL'}\left(h^C_Lh^N_{L'} + h^N_Lh^C_{L'}\right), \\
+	\text{Cov}^{\nmat, (2)}\left(\hat C_L, \hat C_{L'}\right) &= 2\,\nmat_{LL'}\left(h^{CC}_Lh^N_{L'} + h^N_Lh^{CC}_{L'}\right).
+	\end{aligned}}
+\end{equation}
+The multiplicities $2, 4, 2$ are the constant \code{n\_matrix\_tt.MULTIPLICITY}. Each is the number of equal rings times 2, because a ring summed over $M$ and $M'$ is $\sum_{MM'}\text{Tr} = 2\nmat_{LL'}$. The counts are:
+\begin{itemize}
+	\item \emph{Order 0}, Fig.~\ref{fig:n_ring}(a): $1$ alternating cyclic order of the four QEs $\times$ $16$ pairings of the maps $\times$ $(\frac 12)^4$ $=$ $1$ ring.
+	\item \emph{Order 1}, Fig.~\ref{fig:n_ring}(b), per $x$ (and likewise per $y$): $2$ choices of the QE lensed within itself ($\hat g_{\bL}$ or $\hat g_{-\bL}$) $\times$ $8$ pairings of the other three $\times$ $1$ line on which the insertion closes an alternating ring $\times$ $(\frac 12)^3$ $=$ $2$ rings. The other two lines give the adjacent ring, Sec.~\ref{sec:m}.
+	\item \emph{Order 2}, Fig.~\ref{fig:n_ring}(c), per $x^2$ (and per $y^2$): both QEs of one spectrum lensed within themselves $\times$ $2$ pairings of the maps of the other spectrum $\times$ $2$ attachments of the two wavy lines $\times$ $(\frac 12)^2$ $=$ $1$ ring. This is the signal of one spectrum times the realized $N^{(1)}$ of the other.
+\end{itemize}
+RD-$N^{(0)}$ removes none of these, since no plain contraction joins the two QEs of a spectrum. The $xy$ terms (one QE of each spectrum lensed within itself) are adjacent rings, Sec.~\ref{sec:m}.
+
+% Figure: TikZ, drawn inline below (no script).
+\begin{figure}
+	\centering
+	\tikzset{every picture/.style={scale=0.8}}
+	\begin{tabular}{c@{\hspace{4em}}c}
+		\begin{tikzpicture}[baseline=(current bounding box.center)]
+			\eightmaps
+			\draw[cmb] (m1) -- (m5); \draw[cmb] (m6) -- (m3); \draw[cmb] (m4) -- (m8); \draw[cmb] (m7) -- (m2);
+			\drawmaps
+		\end{tikzpicture}
+		&
+		\begin{tikzpicture}[baseline=(current bounding box.center)]
+			\node[qe, label=left:$\bL$] (r1) at (2.4, 0) {}; \node[qe, label=above:$-\bL'$] (r2) at (3.2, 0.8) {};
+			\node[qe, label=right:$-\bL$] (r3) at (4.0, 0) {}; \node[qe, label=below:$\bL'$] (r4) at (3.2, -0.8) {};
+			\draw[cmb] (r1) -- (r2) -- (r3) -- (r4) -- (r1);
+		\end{tikzpicture}
+		\\[0.4em]
+		\multicolumn{2}{c}{(a) Order 0: $2\,\nmat_{LL'}$} \\[1.4em]
+		\begin{tikzpicture}[baseline=(current bounding box.center)]
+			\eightmaps
+			\draw[cmb] (m1) to[bend right=60] node[lv] (s1) {} (m2);
+			\draw[cmb] (m4) -- (m8); \draw[cmb] (m3) -- (m6);
+			\draw[cmb] (m5) to[bend right=45] node[lv] (r1) {} (m7);
+			\draw[phi] (s1) to[out=180, in=225, looseness=2.6] (r1);
+			\drawmaps
+		\end{tikzpicture}
+		&
+		\begin{tikzpicture}[baseline=(current bounding box.center)]
+			\node[qe, label=left:$\bL$] (b1) at (0, 0) {}; \node[lv] (b2) at (1.0, 0) {};
+			\draw[cmb] (b1) to[bend left=50] (b2) to[bend left=50] (b1);
+			\node[lv, label={[yshift=2pt]above left:$-\bL$}] (q1) at (2.4, 0) {}; \node[qe, label=above:$-\bL'$] (q2) at (3.2, 0.8) {};
+			\node[qe, label=right:$-\bL$] (q3) at (4.0, 0) {}; \node[qe, label=below:$\bL'$] (q4) at (3.2, -0.8) {};
+			\draw[cmb] (q1) -- (q2) -- (q3) -- (q4) -- (q1);
+			\draw[phi] (b2) -- (q1);
+		\end{tikzpicture}
+		\\[0.4em]
+		\multicolumn{2}{c}{(b) Order 1: $4x\,\nmat_{LL'}$, and likewise $4y\,\nmat_{LL'}$} \\[1.4em]
+		\begin{tikzpicture}[baseline=(current bounding box.center)]
+			\eightmaps
+			\draw[cmb] (m1) to[bend right=60] node[lv] (s1) {} (m2);
+			\draw[cmb] (m3) to[bend right=60] node[lv] (s3) {} (m4);
+			\draw[cmb] (m6) to[bend left=50] node[lv] (r1) {} (m7);
+			\draw[cmb] (m5) to[bend right=45] node[lv] (r2) {} (m8);
+			\draw[phi] (s3) -- (r1);
+			\draw[phi] (s1) to[out=180, in=225, looseness=2.6] (r2);
+			\drawmaps
+		\end{tikzpicture}
+		&
+		\begin{tikzpicture}[baseline=(current bounding box.center)]
+			\node[qe, label=left:$\bL$] (b1) at (0, 0) {}; \node[lv] (b2) at (1.0, 0) {};
+			\draw[cmb] (b1) to[bend left=50] (b2) to[bend left=50] (b1);
+			\node[lv, label={[yshift=2pt]above left:$-\bL$}] (q4) at (2.4, 0) {}; \node[qe, label=above:$\bL'$] (q1) at (3.2, 0.8) {};
+			\node[lv, label={[yshift=2pt]above right:$\bL$}] (q2) at (4.0, 0) {}; \node[qe, label=below:$-\bL'$] (q3) at (3.2, -0.8) {};
+			\draw[cmb] (q1) -- (q2) -- (q3) -- (q4) -- (q1);
+			\node[lv] (c2) at (5.4, 0) {}; \node[qe, label=right:$-\bL$] (c1) at (6.4, 0) {};
+			\draw[cmb] (c2) to[bend left=50] (c1) to[bend left=50] (c2);
+			\draw[phi] (b2) -- (q4); \draw[phi] (q2) -- (c2);
+		\end{tikzpicture}
+		\\[0.4em]
+		\multicolumn{2}{c}{(c) Order 2: $2x^2\,\nmat_{LL'}$, and likewise $2y^2\,\nmat_{LL'}$} \\
+	\end{tabular}
+	\caption{The alternating ring in the covariance of $\bar C_L$ (top row of maps) and $\bar C_{L'}$ (bottom row), as Wick contractions of the eight maps (left) and as traces (right). (a) No lensing: the four QEs on one loop, alternating between the two spectra. (b) $\hat g_{\bL}$ lensed within itself, its wavy line ending on the contraction between the two QEs of $\bar C_{L'}$; for optimal weights the insertion $f_{-\bL} = g_{\bL}$ completes the alternating ring. (c) Both QEs of $\bar C_L$ lensed within themselves, their wavy lines ending on the two contractions between the QEs of $\bar C_{L'}$. In the traces, an open circle is labelled by the mode of its insertion. One representative of each class is drawn; the factors under each row are those of the unnormalized QE, in units of $1/[(2L + 1)(2L' + 1)]$.}
+	\label{fig:n_ring}
+\end{figure}
+
+\section{\texorpdfstring{The adjacent ring $\mmat_{LL'}$ (class \code{mMatrixTT})}{The adjacent ring m (class mMatrixTT)}}\label{sec:m}
+
+\paragraph{The matrix.} Around the adjacent ring, the two QE legs of each spectrum sit next to each other. The sums over $M$ and $M'$ collapse its $3j$ symbols pairwise, leaving a single sum over CMB multipoles:
+\begin{equation}\label{eq:m}
+	\boxed{\mmat_{LL'} = \sum_{MM'}\frac 12\text{Tr}\left(g_{-\bL}f_{-\bL}g_{-\bL'}f_{-\bL'}\right) = \frac 12\sum_\ell\frac{A_L(\ell)\,A_{L'}(\ell)}{2\ell + 1}},
+\end{equation}
+with $A_L(\ell)$ the response resolved in the CMB multipole $\ell$, Eq.~\eqref{eq:response}. \code{m\_matrix()} returns the full matrix up to \code{lmax\_qlm}. For binned spectra $\hat C_b = \sum_LB_{bL}\hat C_L$ (\code{binning} $= B$), the per-$L$ weights enter the resolved responses before the sum over $\ell$, for example $A^N_b(\ell) = \sum_LB_{bL}h^N_LA_L(\ell)$, and the binned covariance at order 0 is $4\cdot\frac 12\sum_\ell A^N_b(\ell)A^N_{b'}(\ell)/(2\ell + 1)$. This is exactly the binning of Eq.~\eqref{eq:cov_m}.
+
+\paragraph{The covariance.} For the unnormalized QE,
+\begin{equation}
+	\text{Cov}^{\mmat}\left(\bar C_L, \bar C_{L'}\right) = \frac{4\mmat_{LL'}}{(2L + 1)(2L' + 1)}\left[1 + 2(x + y) + 2xy\right].
+\end{equation}
+\code{cov\_m\_matrices()} returns its three orders for the normalized QE, as full matrices (\code{cov\_m\_matrices\_binned(binning)} returns them binned):
+\begin{equation}\label{eq:cov_m}\boxed{
+	\begin{aligned}
+	\text{Cov}^{\mmat, (0)}\left(\hat C_L, \hat C_{L'}\right) &= 4\,\mmat_{LL'}\,h^N_Lh^N_{L'}, \\
+	\text{Cov}^{\mmat, (1)}\left(\hat C_L, \hat C_{L'}\right) &= 8\,\mmat_{LL'}\left(h^C_Lh^N_{L'} + h^N_Lh^C_{L'}\right), \\
+	\text{Cov}^{\mmat, (2)}\left(\hat C_L, \hat C_{L'}\right) &= 8\,\mmat_{LL'}\,h^C_Lh^C_{L'}.
+	\end{aligned}}
+\end{equation}
+The multiplicities $4, 8, 8$ are the constant \code{m\_matrix\_tt.MULTIPLICITY}. Each is again the number of equal rings times 2. The counts are:
+\begin{itemize}
+	\item \emph{Order 0}, Fig.~\ref{fig:m_ring}(a): $2$ adjacent cyclic orders of the four QEs $\times$ $16$ pairings $\times$ $(\frac 12)^4$ $=$ $2$ rings.
+	\item \emph{Order 1}, Fig.~\ref{fig:m_ring}(b), per $x$ (and likewise per $y$): $2$ choices of the QE lensed within itself $\times$ $8$ pairings of the other three $\times$ $2$ lines on which the insertion makes the ring adjacent $\times$ $(\frac 12)^3$ $=$ $4$ rings. The third line gives the alternating ring, Sec.~\ref{sec:n}.
+	\item \emph{Order 2}, Fig.~\ref{fig:m_ring}(c), per $xy$: $4$ choices of the two QEs lensed within themselves, one per spectrum $\times$ $2$ pairings of the two other QEs $\times$ $2$ attachments of the wavy lines $\times$ $(\frac 12)^2$ $=$ $4$ rings.
+\end{itemize}
+\textbf{RD-$N^{(0)}$ removes orders 0 and 1}: in both, the two QEs of at least one spectrum are joined by a plain contraction. Only $\text{Cov}^{\mmat, (2)}$ remains in the covariance of RD-$N^{(0)}$-subtracted spectra. Orders 0 and 1 are the fluctuations of the realized $N^{(0)}$ that RD-$N^{(0)}$ cancels.
+
+% Figure: TikZ, drawn inline below (no script).
+\begin{figure}
+	\centering
+	\tikzset{every picture/.style={scale=0.8}}
+	\begin{tabular}{c@{\hspace{4em}}c}
+		\begin{tikzpicture}[baseline=(current bounding box.center)]
+			\eightmaps
+			\draw[cmb] (m2) to[bend left=60] (m3);
+			\draw[cmb] (m6) to[bend right=60] (m7);
+			\draw[cmb] (m1) -- (m5); \draw[cmb] (m4) -- (m8);
+			\drawmaps
+		\end{tikzpicture}
+		&
+		\begin{tikzpicture}[baseline=(current bounding box.center)]
+			\node[qe, label=left:$\bL$] (q1) at (2.4, 0) {}; \node[qe, label=above:$-\bL$] (q2) at (3.2, 0.8) {};
+			\node[qe, label=right:$-\bL'$] (q3) at (4.0, 0) {}; \node[qe, label=below:$\bL'$] (q4) at (3.2, -0.8) {};
+			\draw[cmb] (q1) -- (q2) -- (q3) -- (q4) -- (q1);
+		\end{tikzpicture}
+		\\[0.4em]
+		\multicolumn{2}{c}{(a) Order 0: $4\,\mmat_{LL'}$, removed by RD-$N^{(0)}$} \\[1.4em]
+		\begin{tikzpicture}[baseline=(current bounding box.center)]
+			\eightmaps
+			\draw[cmb] (m1) to[bend left=70] node[lv] (s1) {} (m2);
+			\draw[cmb] (m3) -- node[lv, pos=0.35] (i1) {} (m6);
+			\draw[cmb] (m4) -- (m8);
+			\draw[cmb] (m5) to[bend right=50] (m7);
+			\draw[phi] (s1) to[out=0, in=90] (i1);
+			\drawmaps
+		\end{tikzpicture}
+		&
+		\begin{tikzpicture}[baseline=(current bounding box.center)]
+			\node[qe, label=left:$\bL$] (b1) at (0, 0) {}; \node[lv] (b2) at (1.0, 0) {};
+			\draw[cmb] (b1) to[bend left=50] (b2) to[bend left=50] (b1);
+			\node[lv, label={[yshift=2pt]above left:$-\bL$}] (q1) at (2.4, 0) {}; \node[qe, label=above:$-\bL$] (q2) at (3.2, 0.8) {};
+			\node[qe, label=right:$-\bL'$] (q3) at (4.0, 0) {}; \node[qe, label=below:$\bL'$] (q4) at (3.2, -0.8) {};
+			\draw[cmb] (q1) -- (q2) -- (q3) -- (q4) -- (q1);
+			\draw[phi] (b2) -- (q1);
+		\end{tikzpicture}
+		\\[0.4em]
+		\multicolumn{2}{c}{(b) Order 1: $8x\,\mmat_{LL'}$, and likewise $8y\,\mmat_{LL'}$, removed by RD-$N^{(0)}$} \\[1.4em]
+		\begin{tikzpicture}[baseline=(current bounding box.center)]
+			\eightmaps
+			\draw[cmb] (m1) to[bend right=60] node[lv] (s1) {} (m2);
+			\draw[cmb] (m5) to[bend left=60] node[lv] (s5) {} (m6);
+			\draw[cmb] (m3) -- node[lv, pos=0.3] (i1) {} (m7);
+			\draw[cmb] (m4) -- node[lv, pos=0.7] (i2) {} (m8);
+			\draw[phi] (s1) -- (i1); \draw[phi] (s5) -- (i2);
+			\drawmaps
+		\end{tikzpicture}
+		&
+		\begin{tikzpicture}[baseline=(current bounding box.center)]
+			\node[qe, label=left:$\bL$] (b1) at (0, 0) {}; \node[lv] (b2) at (1.0, 0) {};
+			\draw[cmb] (b1) to[bend left=50] (b2) to[bend left=50] (b1);
+			\node[lv, label={[yshift=2pt]above left:$-\bL$}] (q1) at (2.4, 0) {}; \node[qe, label=above:$-\bL$] (q2) at (3.2, 0.8) {};
+			\node[lv, label={[yshift=2pt]above right:$-\bL'$}] (q3) at (4.0, 0) {}; \node[qe, label=below:$-\bL'$] (q4) at (3.2, -0.8) {};
+			\draw[cmb] (q1) -- (q2) -- (q3) -- (q4) -- (q1);
+			\node[lv] (c2) at (5.4, 0) {}; \node[qe, label=right:$\bL'$] (c1) at (6.4, 0) {};
+			\draw[cmb] (c2) to[bend left=50] (c1) to[bend left=50] (c2);
+			\draw[phi] (b2) -- (q1); \draw[phi] (q3) -- (c2);
+		\end{tikzpicture}
+		\\[0.4em]
+		\multicolumn{2}{c}{(c) Order 2: $8xy\,\mmat_{LL'}$, kept} \\
+	\end{tabular}
+	\caption{The adjacent ring, in the conventions of Fig.~\ref{fig:n_ring}. (a) No lensing: the two QEs of each spectrum are joined by a plain contraction. (b) $\hat g_{\bL}$ lensed within itself, its wavy line ending on the contraction between $\hat g_{-\bL}$ and $\hat g_{\bL'}$; the two QEs of $\bar C_{L'}$ are still joined by a plain contraction. (c) One QE of each spectrum lensed within itself, the wavy lines ending on the two lensed contractions between the two remaining QEs; for optimal weights the ring is $\text{Tr}(g_{-\bL}g_{\bL'}g_{-\bL'}g_{\bL})$. One representative of each class is drawn; the factors are those of the unnormalized QE, in units of $1/[(2L + 1)(2L' + 1)]$.}
+	\label{fig:m_ring}
+\end{figure}
+
+\section{\texorpdfstring{The cross-$L$ $N^{(0)}$ lensing modulation $\tmat_{LL'K}$ (class \code{tMatrixTT})}{The cross-L N0 lensing modulation t (class tMatrixTT)}}\label{sec:t}
+
+\paragraph{The triangle.} The QE pair $\hat g_{\bL}\hat g_{\bL'}$, one QE from each spectrum, contracts to its reconstruction noise. At fixed $\kappa$ this noise is $\frac 12\text{Tr}(g_{\bL}Sg_{\bL'}S)$, with $S = 1 + f_{\bK}\kappa_{\bK}$ the contraction of two maps. Its first order in $\kappa$ is the triangle $T_{\bL\bL'\bK}\kappa_{\bK}$, with $T_{\bL\bL'\bK} = \text{Tr}(g_{\bL}g_{\bL'}f_{\bK})$; the $\frac 12$ and the two choices of the lensed line are included in $T$. On the full sky,
+\begin{equation}\label{eq:t}
+	T_{\bL\bL'\bK} = (-1)^{M_K}\threej{L}{L'}{K}{M}{M'}{-M_K}\tmat_{LL'K}, \qquad \boxed{\tmat_{LL'K} = \sum_{\ell_1\ell_2\ell_3}(-1)^{\ell_1 + \ell_2 + \ell_3}\sixj{L}{L'}{K}{\ell_3}{\ell_1}{\ell_2}s_{\ell_1\ell_2L}\,s_{\ell_2\ell_3L'}\,s_{\ell_3\ell_1K}}.
+\end{equation}
+$\tmat_{LL'K}$ is symmetric in $L \leftrightarrow L'$. It vanishes outside the triangle $|L - L'| \le K \le L + L'$ and for odd $L + L' + K$. \code{t\_matrix\_row(Lp)} returns the array $\tmat[L, K] = \tmat_{LL'K}$ at fixed $L'$, for $K \le$ \code{lmax\_qlm}.
+
+\paragraph{The covariance.} A single wavy line joins two triangles (Fig.~\ref{fig:t}). \code{cov\_t\_matrix\_row(Lp)} returns
+\begin{equation}\label{eq:cov_t}\boxed{
+	\text{Cov}^{\tmat}\left(\hat C_L, \hat C_{L'}\right) = \frac{2}{(2L + 1)(2L' + 1)\mathcal R^2_L\mathcal R^2_{L'}}\sum_K\Ckk_K\,\tmat^2_{LL'K}},
+\end{equation}
+or the same without $1/(\mathcal R^2_L\mathcal R^2_{L'})$ for the unnormalized QE (option \code{normalized=False}). The multiplicity is $2$ (constant \code{t\_matrix\_tt.MULTIPLICITY}). The four QEs of $\bar C_L\bar C_{L'}$ make two QE pairs, one QE from each spectrum, in $2$ ways, $(\bL, \bL')(-\bL, -\bL')$ and $(\bL, -\bL')(-\bL, \bL')$, and the average over $\kappa$ joins their first-order noises:
+\begin{equation}
+	\text{Cov}^{\tmat}\left(\hat g_{\bL}\hat g_{-\bL}, \hat g_{\bL'}\hat g_{-\bL'}\right) = \sum_{\bK}\Ckk_K\left[T_{\bL\bL'\bK}T_{-\bL, -\bL', -\bK} + T_{\bL, -\bL', \bK}T_{-\bL, \bL', -\bK}\right].
+\end{equation}
+Each of the two terms gives $\sum_{MM'M_K}|T|^2 = \tmat^2_{LL'K}$, because the squared $3j$ symbols sum to 1. The term is first order in $\Ckk$, and RD-$N^{(0)}$ does not remove it: its lensed contractions join the two spectra.
+
+% Figure: TikZ, drawn inline below (no script).
+\begin{figure}
+	\centering
+	\tikzset{every picture/.style={scale=0.8}}
+	\begin{tabular}{c@{\hspace{4em}}c}
+		\begin{tikzpicture}[baseline=(current bounding box.center)]
+			\eightmaps
+			\draw[cmb] (m1) -- (m5); \draw[cmb] (m4) -- (m8);
+			\draw[cmb] (m2) -- node[lv] (t1) {} (m6); \draw[cmb] (m3) -- node[lv] (t2) {} (m7);
+			\draw[phi] (t1) -- node[above=2pt] {\scriptsize $\bK$} (t2);
+			\drawmaps
+		\end{tikzpicture}
+		&
+		\begin{tikzpicture}[baseline=(current bounding box.center)]
+			\node[qe, label=left:$\bL$] (ta) at (0, 0.7) {}; \node[qe, label=left:$\bL'$] (tc) at (0, -0.7) {};
+			\node[lv, label={[yshift=1pt]above:$\bK$}] (te) at (1.1, 0) {};
+			\draw[cmb] (ta) -- (tc) -- (te) -- (ta);
+			\node[lv, label={[yshift=1pt]above:$-\bK$}] (ue) at (2.5, 0) {};
+			\node[qe, label=right:$-\bL$] (ua) at (3.6, 0.7) {}; \node[qe, label=right:$-\bL'$] (uc) at (3.6, -0.7) {};
+			\draw[cmb] (ua) -- (uc) -- (ue) -- (ua);
+			\draw[phi] (te) -- node[below=3pt] {\scriptsize $\Ckk_{K}$} (ue);
+		\end{tikzpicture}
+		\\
+	\end{tabular}
+	\caption{The cross-$L$ $N^{(0)}$ lensing modulation, as Wick contractions of the eight maps (left, conventions of Fig.~\ref{fig:n_ring}) and as traces (right). The QE pairs $\hat g_{\bL}\hat g_{\bL'}$ and $\hat g_{-\bL}\hat g_{-\bL'}$ each contract to their noise with one lensed contraction, the triangle $\text{Tr}(g_{\bL}g_{\bL'}f_{\bK})$, and one wavy line joins the two triangles. Together with the pairing $(\bL, -\bL')(-\bL, \bL')$, this gives $2\sum_K\Ckk_K\tmat^2_{LL'K}$, in units of $1/[(2L + 1)(2L' + 1)]$.}
+	\label{fig:t}
+\end{figure}
+
+\section{Summary}\label{sec:summary}
+To second order in $\Ckk$, the connected covariance terms that \texttt{qescov} implements add up, for the normalized QE, to
+\begin{equation}\label{eq:total}\boxed{
+	\begin{aligned}
+	\text{Cov}\left(\hat C_L, \hat C_{L'}\right) \ni \frac{1}{(2L + 1)(2L' + 1)\mathcal R^2_L\mathcal R^2_{L'}}\Big[\:&2\,\nmat_{LL'}\left(1 + 2x + 2y + x^2 + y^2\right) \\
+	+\:&4\,\mmat_{LL'}\left(\underbrace{1 + 2x + 2y}_{\text{removed by RD-}N^{(0)}} + 2xy\right) + 2\sum_K\Ckk_K\,\tmat^2_{LL'K}\Big].
+	\end{aligned}}
+\end{equation}
+Table~\ref{tab:summary} lists each term with the method that returns it.
+
+\begin{table}[h]
+	\centering
+	\begin{tabular}{llcccc}
+		\toprule
+		Term & Method & Order & Multiplicity & Factor & After RD-$N^{(0)}$ \\
+		\midrule
+		Alternating ring & \code{nMatrixTT.cov\_n\_matrix\_row} & 0 & 2 & $\nmat\,h^Nh^N$ & kept \\
+		 & & 1 & 4 & $\nmat\,(h^Ch^N + h^Nh^C)$ & kept \\
+		 & & 2 & 2 & $\nmat\,(h^{CC}h^N + h^Nh^{CC})$ & kept \\
+		Adjacent ring & \code{mMatrixTT.cov\_m\_matrices} & 0 & 4 & $\mmat\,h^Nh^N$ & removed \\
+		 & & 1 & 8 & $\mmat\,(h^Ch^N + h^Nh^C)$ & removed \\
+		 & & 2 & 8 & $\mmat\,h^Ch^C$ & kept \\
+		Modulation & \code{tMatrixTT.cov\_t\_matrix\_row} & 1 & 2 & $\sum_K\Ckk_K\tmat^2_{LL'K}\,h^Nh^N$ & kept \\
+		\midrule
+		$N^{(1)}$ bias & \code{nMatrixTT.n1\_bias} & 1 & -- & $\sum_{L'}\nmat_{LL'}\Ckk_{L'}/[(2L + 1)\mathcal R^2_L]$ & -- \\
+		\bottomrule
+	\end{tabular}
+	\caption{The implemented terms. The covariance is the multiplicity times the factor, with the per-$L$ weights of Eq.~\eqref{eq:weights}: the first of each product is at $L$, the second at $L'$. The \code{n} and \code{t} methods return rows (all $L$ at fixed $L'$); \code{cov\_m\_matrices} returns full matrices, and \code{cov\_m\_matrices\_binned} binned ones.}
+	\label{tab:summary}
+\end{table}
+
+\paragraph{Not implemented.} The following are not in \texttt{qescov}:
+\begin{itemize}
+	\item the disconnected (Gaussian) term $2\delta_{LL'}(N_L + \Ckk_L + N^{(1)}_L)^2/(2L + 1)$;
+	\item the other second-order connected terms: the six- and eight-rings, the covariance of the realized $N^{(1)}$, and the second-order modulation;
+	\item the non-Gaussian lensing (bispectrum and trispectrum) terms;
+	\item polarization;
+	\item masks and anisotropic noise.
+\end{itemize}
+
+\end{document}
