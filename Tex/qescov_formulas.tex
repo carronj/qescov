@@ -72,11 +72,11 @@ This is the Okamoto--Hu response, whitened, with the factor $2/\omega_L$ that co
 \end{equation}
 where $\bar X$ are the whitened maps. The response and the normalized estimator are
 \begin{equation}\label{eq:response}
-	A_L(\ell) = \sum_{\ell'}s^2_{\ell'\ell L}, \qquad \mathcal R_L = \frac{1}{2(2L + 1)}\sum_\ell A_L(\ell), \qquad \hat\kappa_{LM} = \frac{\hat g_{LM}}{\mathcal R_L}, \qquad N_L = \frac{1}{\mathcal R_L},
+	\mathcal S^2_L(\ell) = \sum_{\ell'}s^2_{\ell'\ell L}, \qquad \mathcal R_L = \frac{1}{2(2L + 1)}\sum_\ell\mathcal S^2_L(\ell), \qquad \hat\kappa_{LM} = \frac{\hat g_{LM}}{\mathcal R_L}, \qquad N_L = \frac{1}{\mathcal R_L},
 \end{equation}
 where $N_L$ is the Gaussian reconstruction noise (\code{response()} returns $\mathcal R_L$). The lensing spectrum estimate is
 \begin{equation}
-	\hat C_L = \frac{1}{2L + 1}\sum_M\hat\kappa_{LM}\hat\kappa_{-LM}, \qquad \hat\kappa_{-LM} \equiv \hat\kappa_{-\bL} = (-1)^M\hat\kappa_{L, -M} = \hat\kappa^*_{LM}.
+	\hat C_L = \frac{1}{2L + 1}\sum_M\left|\hat\kappa_{LM}\right|^2.
 \end{equation}
 Throughout, the dimensionless lensing signal at the two multipoles is
 \begin{equation}
@@ -90,7 +90,7 @@ Throughout, the dimensionless lensing signal at the two multipoles is
 So a product such as $h^N_Lh^C_{L'}$ is $y/[(2L + 1)(2L' + 1)\mathcal R^2_L\mathcal R^2_{L'}]$, the factor $y$ times the normalization.
 
 \section{Diagram rules}\label{sec:rules}
-The covariance of $\hat C_L$ and $\hat C_{L'}$ is a sum of Wick contractions of eight maps. The four maps of $\hat C_L$ form the QEs $\hat g_{\bL}$ and $\hat g_{-\bL}$; the four of $\hat C_{L'}$ form $\hat g_{\bL'}$ and $\hat g_{-\bL'}$. Each diagram is drawn in two ways:
+The covariance of $\hat C_L$ and $\hat C_{L'}$ is a sum of Wick contractions of eight maps. The four maps of $\hat C_L$ form the QEs $\hat g_{\bL}$ and $\hat g_{-\bL}$; the four of $\hat C_{L'}$ form $\hat g_{\bL'}$ and $\hat g_{-\bL'}$. A bold $\bL = (L, M)$ labels a harmonic mode, and $-\bL$ the mode $(L, -M)$ with the phase $(-1)^M$: $\hat g_{-\bL} \equiv (-1)^M\hat g_{L, -M} = \hat g^*_{\bL}$, and likewise for the kernel matrices $g_{-\bL}$, $f_{-\bK}$. Each diagram is drawn in two ways:
 \begin{itemize}
 	\item \emph{Wick form.} The eight maps sit in two rows, $\hat C_L$ on top and $\hat C_{L'}$ below. A grey bar pairs two maps into one QE. A solid line is a contraction. An open circle on a line makes it a lensed contraction, the response $s$ times $\kappa$. A wavy line is $\Ckk$, joining two lensed contractions.
 	\item \emph{Trace form.} A closed loop of contractions is a trace of the kernel matrices around it. A filled dot is a QE leg $g_{\pm\bL}$; an open circle is a lensing insertion $f_{\pm\bK}$. With harmonic indices, consecutive factors are contracted with the metric $(-1)^m\delta_{\ell\ell'}\delta_{m, -m'}$.
@@ -108,7 +108,7 @@ A multiplicity factor below is the number of equal diagrams of a class (pairings
 
 \paragraph{The matrix.} Around the alternating ring, the four QE legs alternate between the two spectra:
 \begin{equation}\label{eq:n}
-	\boxed{\nmat_{LL'} = \sum_{MM'}\frac 12\text{Tr}\left(g_{\bL}f_{\bL'}g_{-\bL}f_{-\bL'}\right) = \frac 12(-1)^{L + L'}\sum_{\ell_1\ell_2\ell_3\ell_4}\sixj{\ell_1}{\ell_2}{L}{\ell_3}{\ell_4}{L'}s_{\ell_1\ell_2L}\,s_{\ell_2\ell_3L'}\,s_{\ell_3\ell_4L}\,s_{\ell_4\ell_1L'}}.
+	\boxed{\nmat_{LL'} = \frac 12(-1)^{L + L'}\sum_{\ell_1\ell_2\ell_3\ell_4}\sixj{\ell_1}{\ell_2}{L}{\ell_3}{\ell_4}{L'}s_{\ell_1\ell_2L}\,s_{\ell_2\ell_3L'}\,s_{\ell_3\ell_4L}\,s_{\ell_4\ell_1L'}}.
 \end{equation}
 It is symmetric, and nonzero up to $L' = 2\ell_{\max}$. \code{n\_matrix\_row(Lp)} returns $\nmat_{LL'}$ for all $L \le$ \code{lmax\_qlm} at fixed $L'$.
 
@@ -207,9 +207,9 @@ RD-$N^{(0)}$ removes none of these, since no plain contraction joins the two QEs
 
 \paragraph{The matrix.} Around the adjacent ring, the two QE legs of each spectrum sit next to each other. The sums over $M$ and $M'$ collapse its $3j$ symbols pairwise, leaving a single sum over CMB multipoles:
 \begin{equation}\label{eq:m}
-	\boxed{\mmat_{LL'} = \sum_{MM'}\frac 12\text{Tr}\left(g_{-\bL}f_{-\bL}g_{-\bL'}f_{-\bL'}\right) = \frac 12\sum_\ell\frac{A_L(\ell)\,A_{L'}(\ell)}{2\ell + 1}},
+	\boxed{\mmat_{LL'} = \frac 12\sum_\ell\frac{\mathcal S^2_L(\ell)\,\mathcal S^2_{L'}(\ell)}{2\ell + 1}},
 \end{equation}
-with $A_L(\ell)$ the response resolved in the CMB multipole $\ell$, Eq.~\eqref{eq:response}. \code{m\_matrix()} returns the full matrix up to \code{lmax\_qlm}. For binned spectra $\hat C_b = \sum_LB_{bL}\hat C_L$ (\code{binning} $= B$), the per-$L$ weights enter the resolved responses before the sum over $\ell$, for example $A^N_b(\ell) = \sum_LB_{bL}h^N_LA_L(\ell)$, and the binned covariance at order 0 is $4\cdot\frac 12\sum_\ell A^N_b(\ell)A^N_{b'}(\ell)/(2\ell + 1)$. This is exactly the binning of Eq.~\eqref{eq:cov_m}.
+with $\mathcal S^2_L(\ell) \ge 0$ the response resolved in the CMB multipole $\ell$ (the squared signal-to-noise of the lensing multipole $L$ carried by the CMB multipole $\ell$), Eq.~\eqref{eq:response}. \code{m\_matrix()} returns the full matrix up to \code{lmax\_qlm}. For binned spectra $\hat C_b = \sum_LB_{bL}\hat C_L$ (\code{binning} $= B$), the per-$L$ weights enter the resolved responses before the sum over $\ell$, for example $\mathcal S^2_{N, b}(\ell) = \sum_LB_{bL}h^N_L\mathcal S^2_L(\ell)$, and the binned covariance at order 0 is $4\cdot\frac 12\sum_\ell\mathcal S^2_{N, b}(\ell)\,\mathcal S^2_{N, b'}(\ell)/(2\ell + 1)$. This is exactly the binning of Eq.~\eqref{eq:cov_m}.
 
 \paragraph{The covariance.} For the unnormalized QE,
 \begin{equation}
