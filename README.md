@@ -10,7 +10,10 @@ For the full-sky temperature (TT) lensing QE, computed with Wigner transforms ra
   bias and the covariance of the lensing spectrum it gives at zeroth, first and second order in the lensing: seconds
   per row on a multi-core machine;
 - the **reduced triangle** $t_{LL'K}$ of the first-order cross-$L$ $n^{(0)}$ lensing modulation, one row (all $L$ and
-  $K$ at fixed $L'$) at a time, and the covariance of the lensing spectrum it gives: seconds to a minute per row.
+  $K$ at fixed $L'$) at a time, and the covariance of the lensing spectrum it gives: seconds to a minute per row;
+- the **resolved $N^{(1)}$ bias** $\nu_L(\ell)$, the $N^{(1)}$ bias at $L$ split by the CMB multipole $\ell$ of one line
+  of its ring, and with it $\sigma_L(\ell)$, the response of the lensed part of the QE spectrum to the CMB power at
+  $\ell$: about 1.3 n1 rows per $L$.
 
 ## Installation
 
@@ -68,6 +71,18 @@ cov = ttt.cov_t_matrix_row(100, Lmax=2000)  # modulation covariance of C_L and C
 `tMatrixTT` is a subclass of `nMatrixTT`. A row to $L_{\max} = 2000$ takes about 1.4 s at $L' = 100$, 20 s at
 $L' = 1000$ and 37 s at $L' = 2000$ on 18 cores; at large $L'$ most of it is the 3j recursions of the last step.
 
+```python
+from qescov import nuMatrixTT
+
+nutt = nuMatrixTT(nlev_t=5., beam_fwhm=1., lmin_ivf=500, lmax_ivf=3500, lmax_qlm=7000)
+nu = nutt.nu(1000)                          # nu_L(l) at L = 1000, 0 <= l <= lmax_ivf (unnormalized QE)
+sigma = nutt.sigma(1000)                    # R_L C^kk_L A_L(l) + nu_L(l)
+```
+
+`nuMatrixTT` is a subclass of `tMatrixTT`. Use `lmax_qlm = 2 * lmax_ivf` (the complete sum over the lensing mode of
+the ring, as for the $N^{(1)}$ bias). `normalized=True` divides by $\mathcal R_L^2$. A $\nu_L$ takes about 1 s at
+$L = 100$, 13 s at $L = 1000$ and 25 s at $L = 2000$ on 18 cores.
+
 ## What is computed
 
 With the whitened TT kernel $s_{\ell_1\ell_2L} = \sqrt{F_{\ell_1}F_{\ell_2}}\, f_{\ell_1\ell_2L}$ ($f$ the Okamoto-Hu
@@ -124,6 +139,22 @@ the flat-sky $N^{(0)}$. A row of $t_{LL'K}$ uses the same batched transforms, ov
 $L$ and $L'$, with the TT kernel written as six zero-spin separable terms; `qescov/t_matrix_tt.py` gives the
 algorithm.
 
+The $N^{(1)}$ ring, $\sum_K n_{LK} C^{\kappa\kappa}_K$, has four CMB lines. Left open on one of them at the multipole
+$\ell$ (any of the four gives the same), it defines
+
+$$\nu_L(\ell) = \sum_{M{\bf K}} C^{\kappa\kappa}_K\,
+{\rm Tr}\left(g_{\bf L} f_{\bf K} g_{-{\bf L}} f_{-{\bf K}} P_\ell\right), \qquad
+\sum_\ell \nu_L(\ell) = 2 \sum_K n_{LK} C^{\kappa\kappa}_K = 2(2L+1)\mathcal R_L^2 N^{(1)}_L,$$
+
+with $P_\ell$ the projector on the CMB modes of multipole $\ell$. Together with the resolved response,
+$\sigma_L(\ell) = \mathcal R_L C^{\kappa\kappa}_L A_L(\ell) + \nu_L(\ell)$ is $(2L+1)$ times the derivative of the
+lensed part of the unnormalized QE spectrum, $\mathcal R_L^2 C^{\kappa\kappa}_L + \mathcal R_L^2 N^{(1)}_L$, with
+respect to a rescaling $X_{\ell m} \to (1 + \epsilon_\ell/2) X_{\ell m}$ of the CMB modes. It is computed with the
+row machinery of `nMatrixTT` at $L' = L$, the sum over $K$ done first and one line left open;
+`qescov/nu_matrix_tt.py` gives the algorithm. For the defaults, $\nu_L/(\mathcal R_L C^{\kappa\kappa}_L A_L)$ is a few
+percent at $L \lesssim 100$ and 0.4 to 0.8 at $L \gtrsim 1000$. The covariance terms built from $\sigma$ are not
+implemented.
+
 ## Assumptions and scope
 
 - Optimal weights: the same spectrum in the QE weights and the responses (`cl_tt_kernel`, default: gradient-lensed
@@ -164,6 +195,12 @@ python scripts/demo_t_matrix_rows.py          # rows of the modulation covarianc
 It saves to `output/t_matrix_demo/`.
 
 ```bash
+python scripts/demo_nu_sigma.py               # signal and N1 parts of sigma_L(l) at a few L, about 1 min
+```
+
+It saves to `output/nu_matrix_demo/`.
+
+```bash
 python scripts/demo_cov_rows.py               # n-ring (orders 0, 1, 2), adjacent ring and modulation rows, about 1 min
 ```
 
@@ -179,3 +216,5 @@ python -m pytest tests
 The tests of `nMatrixTT` compare its rows with the trace definition of $n_{LL'}$ (explicit matrices over the CMB
 modes, small multipoles), and the batched transforms with those of lenspyx. Those of `tMatrixTT` compare $t_{LL'K}^2$
 with the triangles $\sum_{MM'M_K}|{\rm Tr}(g_{\bf L}\, g_{\bf L'} f_{\bf K})|^2$ of the same explicit matrices.
+Those of `nuMatrixTT` compare $\nu_L(\ell)$ with the trace definition, the projector $P_\ell$ placed at each of the
+four junctions of the ring, and check the sum rule against the rows of `nMatrixTT`.

@@ -118,6 +118,12 @@ It is symmetric, and nonzero up to $L' = 2\ell_{\max}$. \code{n\_matrix\_row(Lp)
 \end{equation}
 or without the $1/\mathcal R_L^2$ for the unnormalized QE. The sum must run to $L' = 2\ell_{\max}$.
 
+\paragraph{The resolved $N^{(1)}$ bias (class \code{nuMatrixTT}).} The ring of the bias, $\sum_K\Ckk_K\nmat_{LK} = \frac 12\sum_{M\bK}\Ckk_K\text{Tr}(g_{\bL}f_{\bK}g_{-\bL}f_{-\bK})$, left open on one of its CMB lines at the multipole $\ell$ ($P_\ell$ the projector on the modes of multipole $\ell$) defines
+\begin{equation}\label{eq:nu}
+	\nu_L(\ell) = \sum_{M\bK}\Ckk_K\,\text{Tr}\left(g_{\bL}f_{\bK}g_{-\bL}f_{-\bK}P_\ell\right), \qquad \sum_\ell\nu_L(\ell) = 2\sum_K\nmat_{LK}\Ckk_K = 2(2L + 1)\mathcal R_L^2N^{(1)}_L,
+\end{equation}
+the same on each of the four lines. \code{nu(L)} returns it for the unnormalized QE.
+
 \paragraph{The covariance.} The alternating ring appears at zeroth, first and second order in the lensing (Fig.~\ref{fig:n_ring}). For the unnormalized QE,
 \begin{equation}
 	\text{Cov}^{\nmat}\left(\bar C_L, \bar C_{L'}\right) = \frac{2\nmat_{LL'}}{(2L + 1)(2L' + 1)}\left[1 + 2(x + y) + x^2 + y^2\right].
@@ -378,7 +384,8 @@ Table~\ref{tab:summary} lists each term with the method that returns it.
 \paragraph{Not implemented.} The following are not in \texttt{qescov}:
 \begin{itemize}
 	\item the disconnected (Gaussian) term $2\delta_{LL'}(N_L + \Ckk_L + N^{(1)}_L)^2/(2L + 1)$;
-	\item the other second-order connected terms: the six- and eight-rings, the covariance of the realized $N^{(1)}$, and the second-order modulation;
+	\item the first-order six-rings (the residual type-$a$ six-ring and the alternating ring with a lensing chord), so that the connected covariance is not complete even at first order in $\Ckk$;
+	\item the other second-order connected terms: the eight-rings, the covariance of the realized $N^{(1)}$, and the second-order modulation;
 	\item the non-Gaussian lensing (bispectrum and trispectrum) terms;
 	\item polarization;
 	\item masks and anisotropic noise.
