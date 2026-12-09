@@ -118,11 +118,11 @@ It is symmetric, and nonzero up to $L' = 2\ell_{\max}$. \code{n\_matrix\_row(Lp)
 \end{equation}
 or without the $1/\mathcal R_L^2$ for the unnormalized QE. The sum must run to $L' = 2\ell_{\max}$.
 
-\paragraph{The resolved $N^{(1)}$ bias (class \code{nuMatrixTT}).} The ring of the bias, $\sum_K\Ckk_K\nmat_{LK} = \frac 12\sum_{M\bK}\Ckk_K\text{Tr}(g_{\bL}f_{\bK}g_{-\bL}f_{-\bK})$, left open on one of its CMB lines at the multipole $\ell$ ($P_\ell$ the projector on the modes of multipole $\ell$) defines
+\paragraph{The resolved $N^{(1)}$ bias (\code{nMatrixTT.\_resolved\_n1\_at}).} The ring of the bias, $\sum_K\Ckk_K\nmat_{LK} = \frac 12\sum_{M\bK}\Ckk_K\text{Tr}(g_{\bL}f_{\bK}g_{-\bL}f_{-\bK})$, left open on one of its CMB lines at the multipole $\ell$ ($P_\ell$ the projector on the modes of multipole $\ell$) defines
 \begin{equation}\label{eq:nu}
 	\nu_L(\ell) = \sum_{M\bK}\Ckk_K\,\text{Tr}\left(g_{\bL}f_{\bK}g_{-\bL}f_{-\bK}P_\ell\right), \qquad \sum_\ell\nu_L(\ell) = 2\sum_K\nmat_{LK}\Ckk_K = 2(2L + 1)\mathcal R_L^2N^{(1)}_L,
 \end{equation}
-the same on each of the four lines. \code{nu(L)} returns it for the unnormalized QE.
+the same on each of the four lines. \code{\_resolved\_n1\_at(L)} returns it for the unnormalized QE.
 
 \paragraph{The covariance.} The alternating ring appears at zeroth, first and second order in the lensing (Fig.~\ref{fig:n_ring}). For the unnormalized QE,
 \begin{equation}
