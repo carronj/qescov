@@ -144,6 +144,16 @@ The multiplicities $2, 4, 2$ are the constant \code{n\_matrix\_tt.MULTIPLICITY}.
 \end{itemize}
 RD-$N^{(0)}$ removes none of these, since no plain contraction joins the two QEs of a spectrum. The $xy$ terms (one QE of each spectrum lensed within itself) are adjacent rings, Sec.~\ref{sec:m}.
 
+\paragraph{Covariance of the realized $N^{(1)}$ (\code{cov\_realized\_n1(L, Lp)}).} At fixed lensing, the $N^{(1)}$ part of the spectrum is the ring of the bias with two lensed contractions, $\frac 12\sum_M\sum_{\bK\bK'}\kappa_{\bK}\kappa_{\bK'}\text{Tr}(g_{\bL}f_{\bK}g_{-\bL}f_{\bK'})$, a quadratic form in the lensing field with every pair of modes. Summed over $M$ its kernel is rotation invariant, hence diagonal, $(-1)^{M_K}\delta_{KK'}\delta_{M_{K'}, -M_K}\,\nmat_{LK}/(2K + 1)$, and the realized $N^{(1)}$ depends only on the realized lensing power $\hat C^{\kappa\kappa}_K = \sum_{M_K}|\kappa_{\bK}|^2/(2K + 1)$:
+\begin{equation}
+	(2L + 1)\,n^{(1)}_L[\kappa] = \sum_K\nmat_{LK}\hat C^{\kappa\kappa}_K.
+\end{equation}
+With $\text{Cov}(\hat C^{\kappa\kappa}_K, \hat C^{\kappa\kappa}_{K'}) = \delta_{KK'}2(\Ckk_K)^2/(2K + 1)$ for Gaussian lensing,
+\begin{equation}\label{eq:cov_realized_n1}\boxed{
+	\text{Cov}^{N^{(1)}}\left(\hat C_L, \hat C_{L'}\right) = \frac{2}{(2L + 1)(2L' + 1)\mathcal R^2_L\mathcal R^2_{L'}}\sum_K\nmat_{LK}\,\nmat_{L'K}\,\frac{\left(\Ckk_K\right)^2}{2K + 1}.}
+\end{equation}
+All CMB contractions stay within one spectrum, and only the lensing joins the two: the two $N^{(1)}$ rings are separate traces, not one longer ring. The term is second order in $\Ckk$, RD-$N^{(0)}$ does not remove it, and it is smooth in $L$ and $L'$. Since $\nmat$ is symmetric, it takes the two rows at $L$ and $L'$ (one if $L = L'$), with \code{lmax\_qlm} $= 2\ell_{\max}$ for the sum over $K$. The diagonality of the kernel is tested against the trace with a random lensing field (\code{tests/test\_n\_matrix\_tt.py}).
+
 % Figure: TikZ, drawn inline below (no script).
 \begin{figure}
 	\centering
@@ -355,7 +365,8 @@ To second order in $\Ckk$, the connected covariance terms that \texttt{qescov} i
 \begin{equation}\label{eq:total}\boxed{
 	\begin{aligned}
 	\text{Cov}\left(\hat C_L, \hat C_{L'}\right) \ni \frac{1}{(2L + 1)(2L' + 1)\mathcal R^2_L\mathcal R^2_{L'}}\Big[\:&2\,\nmat_{LL'}\left(1 + 2x + 2y + x^2 + y^2\right) \\
-	+\:&4\,\mmat_{LL'}\left(\underbrace{1 + 2x + 2y}_{\text{removed by RD-}N^{(0)}} + 2xy\right) + 2\sum_K\Ckk_K\,\tmat^2_{LL'K}\Big].
+	+\:&4\,\mmat_{LL'}\left(\underbrace{1 + 2x + 2y}_{\text{removed by RD-}N^{(0)}} + 2xy\right) + 2\sum_K\Ckk_K\,\tmat^2_{LL'K} \\
+	+\:&2\sum_K\nmat_{LK}\,\nmat_{L'K}\frac{\left(\Ckk_K\right)^2}{2K + 1}\Big].
 	\end{aligned}}
 \end{equation}
 Table~\ref{tab:summary} lists each term with the method that returns it.
@@ -373,6 +384,7 @@ Table~\ref{tab:summary} lists each term with the method that returns it.
 		 & & 1 & 8 & $\mmat\,(h^Ch^N + h^Nh^C)$ & removed \\
 		 & & 2 & 8 & $\mmat\,h^Ch^C$ & kept \\
 		Modulation & \code{tMatrixTT.cov\_t\_matrix\_row} & 1 & 2 & $\sum_K\Ckk_K\tmat^2_{LL'K}\,h^Nh^N$ & kept \\
+		Realized $N^{(1)}$ & \code{nMatrixTT.cov\_realized\_n1} & 2 & 2 & $\sum_K\nmat_{LK}\nmat_{L'K}\frac{(\Ckk_K)^2}{2K + 1}\,h^Nh^N$ & kept \\
 		\midrule
 		$N^{(1)}$ bias & \code{nMatrixTT.n1\_bias} & 1 & -- & $\sum_{L'}\nmat_{LL'}\Ckk_{L'}/[(2L + 1)\mathcal R^2_L]$ & -- \\
 		\bottomrule
@@ -385,7 +397,7 @@ Table~\ref{tab:summary} lists each term with the method that returns it.
 \begin{itemize}
 	\item the disconnected (Gaussian) term $2\delta_{LL'}(N_L + \Ckk_L + N^{(1)}_L)^2/(2L + 1)$;
 	\item the first-order six-rings (the residual type-$a$ six-ring and the alternating ring with a lensing chord), so that the connected covariance is not complete even at first order in $\Ckk$;
-	\item the other second-order connected terms: the eight-rings, the covariance of the realized $N^{(1)}$, and the second-order modulation;
+	\item the other second-order connected terms: the eight-rings and the second-order modulation;
 	\item the non-Gaussian lensing (bispectrum and trispectrum) terms;
 	\item polarization;
 	\item masks and anisotropic noise.

@@ -53,6 +53,8 @@ ntt = nMatrixTT(nlev_t=5., beam_fwhm=1., lmin_ivf=500, lmax_ivf=3500, lmax_qlm=7
 row = ntt.n_matrix_row(100)                 # n_{L, 100} for all 0 <= L <= lmax_qlm
 n1 = ntt.n1_bias(100)                       # N1 bias of the normalized QE at L = 100 (one row)
 cov0, cov1, cov2 = ntt.cov_n_matrix_row(100)  # n-ring covariance of C_L and C_100 at orders 0, 1, 2, all L
+cov_n1 = ntt.cov_realized_n1(100, 300)      # covariance of the realized N1 of C_100 and C_300 (two rows)
+cov_n1 = ntt.cov_realized_n1([30, 100, 300, 1000])  # 4 x 4 matrix of the same, from 4 rows
 ```
 
 `nMatrixTT` is a subclass of `mMatrixTT` (same arguments, filter, kernel and response). Since $n_{LL'}$ is symmetric,
@@ -94,6 +96,15 @@ $$n_{LL'} = \frac 12 (-1)^{L+L'} \sum_{\ell_1\ell_2\ell_3\ell_4}
 \begin{Bmatrix}\ell_1 & \ell_2 & L \\ \ell_3 & \ell_4 & L'\end{Bmatrix}
 s_{\ell_1\ell_2L}\, s_{\ell_2\ell_3L'}\, s_{\ell_3\ell_4L}\, s_{\ell_4\ell_1L'}, \qquad
 N^{(1)}_L = \frac{1}{(2L+1)\mathcal R_L^2} \sum_{L'} n_{LL'} C^{\kappa\kappa}_{L'}.$$
+
+At fixed lensing, the realized $N^{(1)}$ depends only on the realized lensing power $\hat C^{\kappa\kappa}_K$, through
+the same matrix (summed over $M$, the ring is diagonal in the lensing modes). Its fluctuations give
+
+$$\text{Cov}^{N^{(1)}}(\hat C_L, \hat C_{L'}) = \frac{2}{(2L+1)(2L'+1)\mathcal R_L^2 \mathcal R_{L'}^2}
+\sum_K n_{LK}\, n_{L'K}\, \frac{(C^{\kappa\kappa}_K)^2}{2K+1},$$
+
+second order in the lensing and not removed by RD-N0 (`cov_realized_n1(L, Lp)`, one row per distinct multipole;
+`L` and `Lp` may be arrays).
 
 The cross-$L$ modulation joins two triangles, each a QE pair (one QE from each spectrum) contracting to the noise
 with one lensed contraction, $T_{\bf L L' K} = {\rm Tr}(g_{\bf L}\, g_{\bf L'} f_{\bf K})$, by one lensing mode

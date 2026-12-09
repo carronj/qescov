@@ -44,6 +44,20 @@ the sums over M and M' (each QE carries 1/2):
 None of them is removed by RD-N0: no plain contraction joins the two QEs of a spectrum. The first and second orders
 are the signal of one spectrum (one or both of its QEs) times the Gaussian or realized n1 of the other.
 
+Covariance of the realized n1 (QEfeynman.tex, Sec. 'Fluctuations of the realized n1')
+-------------------------------------------------------------------------------------
+At fixed lensing, the n1 part of the QE spectrum is the ring 1/2 sum_M sum_KK' kappa_K kappa_K' Tr(g_L f_K g_-L f_K'),
+with every pair of lensing modes. Summed over M, its kernel is diagonal, (-1)^M_K delta_{K', -K} n_LK / (2K + 1)
+(rotational invariance; tested against the trace with a random lensing field), so that the realized n1 depends only on
+the realized lensing power hat C^kk_K:
+
+    n^(1)_L[kappa] = sum_K n_LK hat C^kk_K / (2L + 1),
+    Cov^n1(C_L, C_L') = 2 / ((2L + 1)(2L' + 1)) sum_K n_LK n_L'K (C^kk_K)^2 / (2K + 1),
+
+for Gaussian lensing, divided by R_L^2 R_L'^2 for the normalized QE (method cov_realized_n1). Here all CMB contractions
+stay within one spectrum and only the lensing joins them: second order in C^kk, not removed by RD-N0, and smooth in L
+and L'. It needs the two rows at L and L' (n is symmetric), with lmax_qlm = 2 lmax_ivf for the sum over K.
+
 How it is computed (Appendix 'Numerical evaluation of the n1 matrix' of the note)
 -------------------------------------------------------------------------------
 Each kernel is a sum of four separable terms s_{l1 l2 L} = sum_i c^i_L a^i_l1 b^i_l2 (l1 l2 L; s1^i s2^i sL^i).
@@ -115,6 +129,8 @@ Example
     row = ntt.n_matrix_row(100)        # n_{L, 100} for 0 <= L <= lmax_qlm
     n1 = ntt.n1_bias(100)              # N1 bias of the normalized QE at L = 100
     cov0, cov1, cov2 = ntt.cov_n_matrix_row(100)  # n-ring covariance of C_L, C_100 at orders 0, 1, 2, all L
+    cov_n1 = ntt.cov_realized_n1(100, 300)  # covariance of the realized n1 of C_100 and C_300 (two rows)
+    cov_n1 = ntt.cov_realized_n1([30, 100, 300, 1000])  # 4 x 4 matrix, from 4 rows
 """
 import warnings
 
@@ -343,6 +359,55 @@ class nMatrixTT(mMatrixTT):
         cov2 = MULTIPLICITY[2] * row * (squared_signal_weight * noise_weight[Lp]
                                         + noise_weight * squared_signal_weight[Lp])
         return cov0, cov1, cov2  # zero at L = 0, where n_LL' = 0
+
+    def cov_realized_n1(self, L, Lp=None, normalized: bool = True, block_size: int = 128, nthreads: int = 0):
+        """Covariance of the realized n1 biases of the lensing spectra at L and L', kappa units, for one pair or for
+        arrays of multipoles
+
+        At fixed lensing, the n1 part of the QE spectrum is a quadratic form in the lensing field that, summed over M,
+        depends only on the realized lensing power (QEfeynman.tex, Sec. 'Fluctuations of the realized n1'),
+            n^(1)_L[kappa] = sum_K n_LK hat C^kk_K / (2L + 1),
+        and with Cov(hat C^kk_K, hat C^kk_K') = delta_KK' 2 (C^kk_K)^2 / (2K + 1) for Gaussian lensing,
+
+            Cov(C_L, C_L') = 2 / ((2L + 1)(2L' + 1)) sum_K n_LK n_L'K (C^kk_K)^2 / (2K + 1),
+
+        divided by R_L^2 R_L'^2 for the normalized QE. Second order in C^kk, not removed by RD-N0, and smooth in L
+        and L'. n is symmetric, so the row at L gives n_LK for all K: one row per distinct multipole of L and Lp, and
+        the covariance of all pairs follows from sums over K. For a matrix, pass arrays: n multipoles cost n rows, not
+        n^2. The sum over K runs to lmax_qlm; n_LK is nonzero up to K = 2 lmax_ivf, hence the warning below that.
+
+        Args:
+            L: a lensing multipole, or an array of them, 1 <= L <= lmax_qlm
+            Lp: the same for L' (default: Lp = L, the square matrix of the multipoles L)
+            normalized: if True (default), for the normalized QE spectrum; if False, for the unnormalized one
+            block_size, nthreads: as in n_matrix_row
+
+        Returns:
+            a float if L and Lp are both integers, else an array of shape (len(L), len(Lp)) (a scalar counting as one
+            multipole), cov[i, j] = Cov(C_L[i], C_Lp[j])"""
+        if Lp is None:
+            Lp = L
+        both_scalars = np.isscalar(L) and np.isscalar(Lp)
+        Ls, Lps = np.atleast_1d(L).astype(int), np.atleast_1d(Lp).astype(int)
+        all_Ls = np.union1d(Ls, Lps)
+        assert np.all((1 <= all_Ls) & (all_Ls <= self.lmax_qlm)), (L, Lp)
+        assert self.cl_kk.size == self.lmax_qlm + 1, 'cl_kk must extend to lmax_qlm'
+        if self.lmax_qlm < 2 * self.lmax_ivf:
+            warnings.warn('cov_realized_n1: lmax_qlm = %d < 2 lmax_ivf = %d truncates the sum over K' % (
+                self.lmax_qlm, 2 * self.lmax_ivf))
+
+        rows = {multipole: self.n_matrix_row(multipole, block_size=block_size, nthreads=nthreads)
+                for multipole in all_Ls}
+        rows_L = np.array([rows[multipole] for multipole in Ls])  # n_{L_i K}, shape (len(Ls), lmax_qlm + 1)
+        rows_Lp = np.array([rows[multipole] for multipole in Lps])
+        Ks = np.arange(self.lmax_qlm + 1)
+        variance_of_realized_power = 2. * self.cl_kk ** 2 / (2. * Ks + 1.)  # Var(hat C^kk_K), Gaussian lensing
+        cov = (rows_L * variance_of_realized_power) @ rows_Lp.T
+        cov /= np.outer(2. * Ls + 1., 2. * Lps + 1.)
+        if normalized:
+            response = self.response()
+            cov /= np.outer(response[Ls] ** 2, response[Lps] ** 2)
+        return float(cov[0, 0]) if both_scalars else cov
 
     # --- n1 bias resolved in the CMB multipole of one line of its ring, nu_L(l), and the signal x A_L(l) ---
 

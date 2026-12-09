@@ -136,3 +136,91 @@ def test_cov_n_matrix_row_orders(ntt):
     gaussian_ring[1:] = 2. * row[1:] / ((2. * Ls[1:] + 1.) * (2. * Lp + 1.) * R[1:] ** 2 * R[Lp] ** 2)
     for cov, dressing in zip((cov0, cov1, cov2), (1., 2. * (x + y), x ** 2 + y ** 2)):
         assert np.allclose(cov, gaussian_ring * dressing, rtol=1e-12, atol=0.)
+
+
+def random_real_field(Kmax: int, seed: int):
+    """Harmonic coefficients kappa_{KM} of a real field, kappa_{K,-M} = (-1)^M kappa*_{KM}, for 1 <= K <= Kmax"""
+    rng = np.random.default_rng(seed)
+    field = {}
+    for K in range(1, Kmax + 1):
+        field[(K, 0)] = rng.standard_normal()
+        for M in range(1, K + 1):
+            field[(K, M)] = rng.standard_normal() + 1j * rng.standard_normal()
+            field[(K, -M)] = (-1) ** M * np.conj(field[(K, M)])
+    return field
+
+
+def realized_n1_from_trace(ntt: nMatrixTT, L: int, field: dict):
+    """(2L + 1) n^(1)_L[kappa] = sum_M 1/2 Tr(g_LM S g_-LM S), with the lensed contraction S = sum_KM kappa_KM f_KM.
+    Every pair of lensing modes K, K' enters, not only K' = -K."""
+    modes = [(l, m) for l in range(ntt.lmin_ivf, ntt.lmax_ivf + 1) for m in range(-l, l + 1)]
+    S = sum(value * leg_matrix(ntt, modes, K, M) for (K, M), value in field.items())
+    legs_L = {M: leg_matrix(ntt, modes, L, M) for M in range(-L, L + 1)}
+    total = 0.
+    for M in range(-L, L + 1):
+        g_minus_L = (-1) ** (M % 2) * legs_L[-M]
+        total += 0.5 * np.trace(legs_L[M] @ S @ g_minus_L @ S)
+    return total
+
+
+@pytest.mark.parametrize('L', [2, 5])
+def test_realized_n1_depends_only_on_realized_power(ntt, L):
+    """Summed over M, the realized n1 ring is diagonal in the lensing modes: (2L + 1) n^(1)_L = sum_K n_LK hat C_K"""
+    field = random_real_field(LMAX_QLM, seed=L)
+    from_trace = realized_n1_from_trace(ntt, L, field)
+    row = ntt.n_matrix_row(L)
+    realized_power = np.zeros(LMAX_QLM + 1)  # hat C_K = sum_M |kappa_KM|^2 / (2K + 1)
+    for (K, M), value in field.items():
+        realized_power[K] += abs(value) ** 2 / (2. * K + 1.)
+    assert abs(from_trace.imag) < 1e-12 * abs(from_trace.real)
+    assert np.isclose(from_trace.real, row @ realized_power, rtol=1e-9, atol=0.)
+
+
+def test_cov_realized_n1(ntt):
+    """cov_realized_n1 against 2 sum_K n_LK n_L'K (C^kk_K)^2 / (2K + 1) / ((2L + 1)(2L' + 1) R_L^2 R_L'^2)"""
+    rows = {Lp: ntt.n_matrix_row(Lp) for Lp in (2, 5)}
+    R = ntt.response()
+    Ks = np.arange(LMAX_QLM + 1)
+    for L, Lp in ((2, 5), (5, 2), (5, 5)):
+        expected = 2. * np.sum(rows[L] * rows[Lp] * ntt.cl_kk ** 2 / (2. * Ks + 1.)) / ((2. * L + 1.) * (2. * Lp + 1.))
+        with pytest.warns(UserWarning, match='truncates'):
+            unnormalized = ntt.cov_realized_n1(L, Lp, normalized=False)
+        with pytest.warns(UserWarning, match='truncates'):
+            normalized = ntt.cov_realized_n1(L, Lp)
+        assert np.isclose(unnormalized, expected, rtol=1e-12, atol=0.)
+        assert np.isclose(normalized, expected / (R[L] ** 2 * R[Lp] ** 2), rtol=1e-12, atol=0.)
+
+
+def test_cov_realized_n1_arrays(ntt, monkeypatch):
+    """Arrays of multipoles: the matrix of the pairwise values, one row per distinct multipole"""
+    Ls, Lps = np.array([1, 3, 6]), np.array([3, 4])
+    all_Ls = np.union1d(Ls, Lps)
+    pairwise = {}
+    for L, Lp in itertools.product(all_Ls, all_Ls):
+        with pytest.warns(UserWarning, match='truncates'):
+            pairwise[(L, Lp)] = ntt.cov_realized_n1(int(L), int(Lp))
+
+    computed_rows = []
+    original_n_matrix_row = ntt.n_matrix_row
+
+    def counting_n_matrix_row(Lp, **kwargs):
+        computed_rows.append(Lp)
+        return original_n_matrix_row(Lp, **kwargs)
+
+    monkeypatch.setattr(ntt, 'n_matrix_row', counting_n_matrix_row)
+    with pytest.warns(UserWarning, match='truncates'):
+        rectangular = ntt.cov_realized_n1(Ls, Lps)
+    assert sorted(computed_rows) == [1, 3, 4, 6]  # 3 is in both arrays and computed once
+    with pytest.warns(UserWarning, match='truncates'):
+        square = ntt.cov_realized_n1(Ls)
+    with pytest.warns(UserWarning, match='truncates'):
+        scalar_and_array = ntt.cov_realized_n1(3, Lps)
+
+    assert rectangular.shape == (3, 2) and square.shape == (3, 3) and scalar_and_array.shape == (1, 2)
+    for i, L in enumerate(Ls):
+        for j, Lp in enumerate(Lps):
+            assert np.isclose(rectangular[i, j], pairwise[(L, Lp)], rtol=1e-12, atol=0.)
+        for j, Lp in enumerate(Ls):
+            assert np.isclose(square[i, j], pairwise[(L, Lp)], rtol=1e-12, atol=0.)
+    assert np.allclose(square, square.T, rtol=1e-12, atol=0.)
+    assert np.allclose(scalar_and_array[0], rectangular[1], rtol=1e-12, atol=0.)
